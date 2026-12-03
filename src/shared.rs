@@ -58,6 +58,8 @@ pub struct Status {
     pub anc: AncStatus,
     /// Vezes em que o cancelador ficou sem amostra do microfone (quebra o alinhamento; recalibre se crescer).
     pub audio_underruns: u64,
+    /// Tons estáveis detectados no microfone (Hz), usados pelo modo "tons".
+    pub tones_hz: Vec<f32>,
 }
 
 pub struct Shared {

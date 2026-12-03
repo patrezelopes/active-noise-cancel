@@ -25,11 +25,14 @@ pub struct AncParams {
     /// Frequência máxima que o cancelador trata (Hz). O ruído do ar-condicionado é grave;
     /// acima disso o caminho varia demais para o modelo. Mudar exige nova calibração.
     pub band_hz: f32,
+    /// "tons": cancela só os tons detectados (ar-condicionado, motores; ignora voz e sons
+    /// imprevisíveis). "banda": cancela tudo na faixa (FxLMS de banda larga).
+    pub mode: String,
 }
 
 impl Default for AncParams {
     fn default() -> Self {
-        Self { mu: 1e-4, leak: 1e-6, max_out_db: -12.0, calib_level_db: -20.0, sec_taps: 2048, ctrl_taps: 256, min_calib_db: 3.0, band_hz: 1000.0 }
+        Self { mu: 1e-4, leak: 1e-6, max_out_db: -12.0, calib_level_db: -20.0, sec_taps: 2048, ctrl_taps: 256, min_calib_db: 3.0, band_hz: 1000.0, mode: "tons".into() }
     }
 }
 
@@ -82,6 +85,9 @@ impl Config {
         a.calib_level_db = fix(a.calib_level_db, -50.0, -6.0, d.anc.calib_level_db);
         a.min_calib_db = fix(a.min_calib_db, -10.0, 20.0, d.anc.min_calib_db);
         a.band_hz = fix(a.band_hz, 150.0, 6000.0, d.anc.band_hz);
+        if a.mode != "tons" && a.mode != "banda" {
+            a.mode = d.anc.mode.clone();
+        }
         a.sec_taps = a.sec_taps.clamp(256, 8192);
         a.ctrl_taps = a.ctrl_taps.clamp(16, 2048);
         self.bark_sensitivity_db = fix(self.bark_sensitivity_db, 3.0, 40.0, d.bark_sensitivity_db);

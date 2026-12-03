@@ -38,6 +38,39 @@ const YAM_ON: f32 = 0.5;
 const YAM_FRESH_S: f32 = 2.0;
 /// Uma categoria do YAMNet conta como o mesmo evento enquanto reaparecer dentro disto (s).
 const YAM_HOLD_S: f32 = 8.0;
+/// Detecção de tons (para o modo "tons" do cancelador): FFT de ~1 s a cada 2 s.
+const TONE_N: usize = 16384;
+const TONE_EVERY_S: f32 = 2.0;
+/// Quanto o pico precisa se destacar da vizinhança (dB).
+const TONE_PROMINENCE_DB: f32 = 12.0;
+const TONE_MIN_HZ: f32 = 50.0;
+
+/// Acha até `MAX_TONES` tons estáveis em `spec` (potência média, dB), abaixo de `max_hz`.
+fn find_tones(spec: &[f32], bin_hz: f32, max_hz: f32) -> Vec<f32> {
+    let lo = (TONE_MIN_HZ / bin_hz) as usize;
+    let hi = ((max_hz / bin_hz) as usize).min(spec.len() - 30);
+    let mut peaks: Vec<(f32, f32)> = Vec::new(); // (proeminência, Hz)
+    for i in lo.max(30)..hi {
+        let v = spec[i];
+        if !(v > spec[i - 1] && v >= spec[i + 1] && v > spec[i - 2] && v >= spec[i + 2]) {
+            continue;
+        }
+        let mut around: Vec<f32> = (i - 25..i - 3).chain(i + 4..i + 26).map(|k| spec[k]).collect();
+        around.sort_by(|a, b| a.total_cmp(b));
+        let prom = v - around[around.len() / 2];
+        if prom < TONE_PROMINENCE_DB {
+            continue;
+        }
+        // interpolação parabólica para precisão abaixo de 1 bin
+        let (a, b, c) = (spec[i - 1], v, spec[i + 1]);
+        let d = 0.5 * (a - c) / (a - 2.0 * b + c);
+        peaks.push((prom, (i as f32 + d.clamp(-0.5, 0.5)) * bin_hz));
+    }
+    peaks.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut out: Vec<f32> = peaks.into_iter().take(crate::anc::MAX_TONES).map(|p| p.1).collect();
+    out.sort_by(|a, b| a.total_cmp(b));
+    out
+}
 
 pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -156,6 +189,11 @@ struct Analyzer {
     yam_until: [f32; 6],
     last_yam_end: u64,
 
+    tone_fft: Arc<dyn Fft<f32>>,
+    tone_win: Vec<f32>,
+    tone_spec: Vec<f32>,
+    tone_t: f32,
+
     pending: Option<PendingClip>,
     last_background: f32,
     last_rain_clip: f32,
@@ -210,6 +248,10 @@ impl Analyzer {
             rain_active: false,
             yam_until: [0.0; 6],
             last_yam_end: 0,
+            tone_fft: FftPlanner::new().plan_fft_forward(TONE_N),
+            tone_win: (0..TONE_N).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / TONE_N as f32).cos()).collect(),
+            tone_spec: Vec::new(),
+            tone_t: 0.0,
             pending: None,
             last_background: 0.0,
             last_rain_clip: -1e9,
@@ -326,6 +368,12 @@ impl Analyzer {
             self.trigger("chuva", 2.0, 8.0, 20.0);
         }
 
+        // --- tons estáveis (modo "tons" do cancelador); não mexe enquanto ele mede/cancela ---
+        if !busy && !self.shared.anc.running.load(Ordering::Relaxed) && self.t - self.tone_t >= TONE_EVERY_S && self.n_total as usize > TONE_N {
+            self.tone_t = self.t;
+            self.detect_tones(cfg.anc.band_hz);
+        }
+
         // --- YAMNet: eventos informativos ---
         if !busy {
             self.yamnet_frame();
@@ -354,6 +402,26 @@ impl Analyzer {
         }
         self.finish_pending();
         self.publish_status(total, bands_db, rain_excess, &cfg);
+    }
+
+    fn detect_tones(&mut self, band_hz: f32) {
+        let h = self.hist.len() as u64;
+        let start = self.n_total - TONE_N as u64;
+        let mut buf: Vec<Complex<f32>> =
+            (0..TONE_N).map(|k| Complex::new(self.hist[((start + k as u64) % h) as usize] * self.tone_win[k], 0.0)).collect();
+        self.tone_fft.process(&mut buf);
+        let spec: Vec<f32> = buf[..TONE_N / 2].iter().map(|c| power_db(c.norm_sqr())).collect();
+        if self.tone_spec.len() != spec.len() {
+            self.tone_spec = spec;
+        } else {
+            // média em dB com as medições anteriores: tons estáveis se destacam, sons passageiros somem
+            for (a, b) in self.tone_spec.iter_mut().zip(&spec) {
+                *a = 0.6 * *a + 0.4 * b;
+            }
+        }
+        let bin_hz = self.rate as f32 / TONE_N as f32;
+        let tones = find_tones(&self.tone_spec, bin_hz, band_hz.min(1500.0));
+        self.shared.anc.set_tones(&tones);
     }
 
     /// Registra no painel cada categoria que o YAMNet passa a ouvir (score ≥ 0,5).
@@ -487,12 +555,38 @@ impl Analyzer {
         st.rain_excess_db = rain_excess;
         st.rain_active = self.rain_active;
         st.recording_clip = self.pending.is_some();
+        st.tones_hz = self.shared.anc.tones();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn acha_tons_do_ar_condicionado() {
+        // 133 e 203 Hz sobre ruído
+        let rate = 16_000.0;
+        let mut rng = crate::dsp::Rng::new(3);
+        let x: Vec<f32> = (0..TONE_N)
+            .map(|n| {
+                let t = n as f32 / rate;
+                0.02 * (std::f32::consts::TAU * 133.0 * t).sin() + 0.03 * (std::f32::consts::TAU * 203.4 * t).sin() + 0.01 * rng.next_f32()
+            })
+            .collect();
+        let fft = FftPlanner::new().plan_fft_forward(TONE_N);
+        let mut buf: Vec<Complex<f32>> = x
+            .iter()
+            .enumerate()
+            .map(|(i, v)| Complex::new(v * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / TONE_N as f32).cos()), 0.0))
+            .collect();
+        fft.process(&mut buf);
+        let spec: Vec<f32> = buf[..TONE_N / 2].iter().map(|c| power_db(c.norm_sqr())).collect();
+        let tones = find_tones(&spec, rate / TONE_N as f32, 1000.0);
+        println!("{tones:?}");
+        assert_eq!(tones.len(), 2);
+        assert!((tones[0] - 133.0).abs() < 0.2 && (tones[1] - 203.4).abs() < 0.2);
+    }
 
     #[test]
     fn yam_keys_na_ordem_do_classificador() {

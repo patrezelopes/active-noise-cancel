@@ -39,6 +39,28 @@ const FIR_PRE: usize = 32;
 /// Pausa o cancelamento se ele piorar o microfone por mais que isto (dB) durante `WORSE_S`.
 const WORSE_DB: f32 = 1.5;
 const WORSE_S: f32 = 3.0;
+/// Quantos tons o modo "tons" cancela ao mesmo tempo.
+pub const MAX_TONES: usize = 4;
+
+/// Um tom sendo cancelado: oscilador interno + peso complexo (a, b) adaptado por LMS.
+#[derive(Clone, Copy, Default)]
+struct Tone {
+    hz: f32,
+    phase: f32,
+    dphase: f32,
+    a: f32,
+    b: f32,
+    /// Caminho alto-falante→microfone nesta frequência: ganho e atraso de fase.
+    g: f32,
+    theta: f32,
+    /// Demodulação do tom no microfone (média móvel de e·cos, e·sin).
+    dc: f32,
+    ds: f32,
+    /// Medição antes de ligar.
+    base_c: f64,
+    base_s: f64,
+    base_pow: f32,
+}
 
 /// Controles escritos pelo servidor/análise e lidos pelo callback de saída (sem locks).
 pub struct AncControl {
@@ -56,6 +78,12 @@ pub struct AncControl {
     /// Qualidade mínima para aceitar a calibração (dB).
     min_calib: AtomicU32,
     band: AtomicU32,
+    tonal: AtomicBool,
+    /// Tons detectados pela análise (Hz; 0 = vazio) e versão da lista.
+    tone_hz: [AtomicU32; MAX_TONES],
+    tone_ver: AtomicU32,
+    /// Medindo ou cancelando: a análise não troca os tons nessa hora.
+    pub running: AtomicBool,
     /// Nível atual do anti-ruído (dBFS), para a linha do tempo das amostras.
     pub out_db: AtomicU32,
 }
@@ -80,6 +108,10 @@ impl AncControl {
             calib_level: AtomicU32::new(0),
             min_calib: AtomicU32::new(0),
             band: AtomicU32::new(0),
+            tonal: AtomicBool::new(true),
+            tone_hz: Default::default(),
+            tone_ver: AtomicU32::new(0),
+            running: AtomicBool::new(false),
             out_db: AtomicU32::new((-120f32).to_bits()),
         };
         c.apply(p, enabled);
@@ -94,10 +126,31 @@ impl AncControl {
         store(&self.calib_level, db_to_lin(p.calib_level_db));
         store(&self.min_calib, p.min_calib_db);
         store(&self.band, p.band_hz);
+        self.tonal.store(p.mode == "tons", Ordering::Relaxed);
     }
 
     pub fn out_db(&self) -> f32 {
         load(&self.out_db)
+    }
+
+    /// Publica os tons detectados (só troca a versão se mudarem de verdade).
+    pub fn set_tones(&self, hz: &[f32]) {
+        let mut changed = false;
+        for i in 0..MAX_TONES {
+            let new = hz.get(i).copied().unwrap_or(0.0);
+            let old = load(&self.tone_hz[i]);
+            if (new - old).abs() > 0.3 {
+                store(&self.tone_hz[i], new);
+                changed = true;
+            }
+        }
+        if changed {
+            self.tone_ver.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub fn tones(&self) -> Vec<f32> {
+        self.tone_hz.iter().map(load).filter(|&f| f > 0.0).collect()
     }
 }
 
@@ -118,6 +171,10 @@ pub struct AncStatus {
     pub attenuation_db: Option<f32>,
     /// Quantas vezes o filtro divergiu e foi zerado.
     pub resets: u32,
+    /// "tons" ou "banda".
+    pub mode: String,
+    /// Modo tons: (Hz, atenuação em dB) de cada tom.
+    pub tones: Vec<(f32, Option<f32>)>,
     /// Aviso para o usuário (calibração recusada, pausa de segurança…), se houver um novo.
     #[serde(skip)]
     pub note: Option<String>,
@@ -180,6 +237,9 @@ pub struct Anc {
     band_hz: f32,
     lp_mic: Lowpass4,
     lp_cal: Lowpass4,
+    tonal: bool,
+    tones: [Tone; MAX_TONES],
+    tone_ver: u32,
     rng: Rng,
 
     cal_out: Vec<f32>,
@@ -252,6 +312,9 @@ impl Anc {
             band_hz: p.band_hz,
             lp_mic: Lowpass4::new(rate as f32, p.band_hz),
             lp_cal: Lowpass4::new(rate as f32, p.band_hz),
+            tonal: p.mode == "tons",
+            tones: [Tone::default(); MAX_TONES],
+            tone_ver: u32::MAX,
             rng: Rng::new(0x1234_5678),
             cal_out: vec![0.0; cal_len],
             cal_mic: vec![0.0; cal_len],
@@ -294,6 +357,33 @@ impl Anc {
         self.guard_n = 0;
         self.guard_clips = 0;
         self.worse_s = 0.0;
+        for t in self.tones.iter_mut() {
+            t.a = 0.0;
+            t.b = 0.0;
+            t.dc = 0.0;
+            t.ds = 0.0;
+        }
+    }
+
+    /// Ganho e fase do caminho (modelo ŝ) em cada frequência de tom.
+    fn tone_paths(&mut self) {
+        for i in 0..MAX_TONES {
+            let t = &mut self.tones[i];
+            if t.hz <= 0.0 {
+                continue;
+            }
+            let w = std::f32::consts::TAU * t.hz / self.rate as f32;
+            let (mut re, mut im) = (0f32, 0f32);
+            for j in 0..self.s_len {
+                let lag = (self.s_off + 1 + j) as f32;
+                let (s, c) = (w * lag).sin_cos();
+                re += self.s_fir[j] * c;
+                im -= self.s_fir[j] * s;
+            }
+            // G = g·e^{−iθ}
+            t.g = (re * re + im * im).sqrt();
+            t.theta = -im.atan2(re);
+        }
     }
 
     fn uncalibrate(&mut self, note: Option<&str>) {
@@ -344,6 +434,26 @@ impl Anc {
         self.max_out = load(&c.max_out);
         self.calib_level = load(&c.calib_level);
         self.min_calib = load(&c.min_calib);
+        let tonal = c.tonal.load(Ordering::Relaxed);
+        if tonal != self.tonal {
+            self.tonal = tonal;
+            self.reset_control();
+            if matches!(self.phase, Phase::Baseline | Phase::Run) {
+                self.enter(Phase::Idle, 0.0); // remede antes de voltar
+            }
+        }
+        let ver = c.tone_ver.load(Ordering::Relaxed);
+        if ver != self.tone_ver {
+            self.tone_ver = ver;
+            for i in 0..MAX_TONES {
+                let hz = load(&c.tone_hz[i]);
+                let t = &mut self.tones[i];
+                if (hz - t.hz).abs() > 0.3 {
+                    *t = Tone { hz, dphase: std::f32::consts::TAU * hz / self.rate as f32, ..Tone::default() };
+                }
+            }
+            self.tone_paths();
+        }
         let band = load(&c.band);
         if band > 0.0 && band != self.band_hz {
             self.band_hz = band;
@@ -358,6 +468,10 @@ impl Anc {
             Phase::Idle if self.enabled && self.calibrated => {
                 self.baseline_acc = 0.0;
                 self.baseline_n = 0;
+                for t in self.tones.iter_mut() {
+                    t.base_c = 0.0;
+                    t.base_s = 0.0;
+                }
                 self.reset_control();
                 self.enter(Phase::Baseline, BASELINE_S);
             }
@@ -365,6 +479,7 @@ impl Anc {
             _ => {}
         }
         c.busy.store(matches!(self.phase, Phase::CalSettle | Phase::Calibrate | Phase::CalWait), Ordering::Relaxed);
+        c.running.store(matches!(self.phase, Phase::Baseline | Phase::Run), Ordering::Relaxed);
     }
 
     fn finish_calibration(&mut self, r: CalResult) {
@@ -382,6 +497,7 @@ impl Anc {
                 self.calibrated = true;
                 self.reset_control();
                 self.yhist.clear();
+                self.tone_paths();
                 self.enter(Phase::Idle, 0.0); // liga sozinho no próximo bloco se `enabled`
             }
             None => self.uncalibrate(None),
@@ -418,10 +534,15 @@ impl Anc {
             Phase::Baseline => {
                 self.baseline_acc += (mic as f64).powi(2);
                 self.baseline_n += 1;
+                for t in self.tones.iter_mut().filter(|t| t.hz > 0.0) {
+                    let (s, c) = t.phase.sin_cos();
+                    t.base_c += (mic * c) as f64;
+                    t.base_s += (mic * s) as f64;
+                }
                 0.0
             }
             Phase::Run => {
-                let y = self.anc_step(mic);
+                let y = if self.tonal { self.tone_step(mic) } else { self.anc_step(mic) };
                 self.guard(y);
                 y
             }
@@ -432,6 +553,12 @@ impl Anc {
         // na calibração o mic de cada amostra corresponde à saída de amostras anteriores:
         // a gravação acima já casa `out[n]` com `mic[n]`; a correlação acha o atraso
         self.yhist.push(y);
+        for t in self.tones.iter_mut() {
+            t.phase += t.dphase;
+            if t.phase > std::f32::consts::PI {
+                t.phase -= std::f32::consts::TAU;
+            }
+        }
         self.meter(mic_full, mic, y);
 
         self.left = self.left.saturating_sub(1);
@@ -459,6 +586,10 @@ impl Anc {
             Phase::Baseline => {
                 if self.baseline_n > 0 {
                     self.baseline_power = Some(self.baseline_acc / self.baseline_n as f64);
+                    let n = self.baseline_n as f64;
+                    for t in self.tones.iter_mut() {
+                        t.base_pow = ((t.base_c / n).powi(2) + (t.base_s / n).powi(2)) as f32;
+                    }
                 }
                 self.reset_control();
                 self.enter(Phase::Run, 0.0);
@@ -489,6 +620,28 @@ impl Anc {
         // 4) anti-ruído
         self.xhist.push(dhat);
         dot(&self.w, &self.xhist.window()[..self.ctrl_taps])
+    }
+
+    /// Modo tons: para cada tom, y += a·cos + b·sin; (a, b) adaptados por LMS com a
+    /// referência filtrada pelo caminho naquela frequência (g, θ). Sons fora dos tons não
+    /// entram na referência, então não são amplificados.
+    fn tone_step(&mut self, e: f32) -> f32 {
+        // passo relativo ao knob de adaptação (1e-4 → constante de tempo ~2 s)
+        let mu_t = 3e-5 * (self.mu / 1e-4);
+        let k = 2.0 / self.rate as f32; // demodulação com ~0,5 s
+        let leak = 1.0 - self.leak;
+        let mut y = 0.0;
+        for t in self.tones.iter_mut().filter(|t| t.hz > 0.0 && t.g > 1e-6) {
+            let (s, c) = t.phase.sin_cos();
+            y += t.a * c + t.b * s;
+            let (s2, c2) = (t.phase - t.theta).sin_cos();
+            let step = mu_t * e / t.g;
+            t.a = t.a * leak - step * c2;
+            t.b = t.b * leak - step * s2;
+            t.dc += (e * c - t.dc) * k;
+            t.ds += (e * s - t.ds) * k;
+        }
+        y
     }
 
     /// Divergência (saturação frequente ou NaN): zera o filtro e reduz μ.
@@ -525,10 +678,22 @@ impl Anc {
         self.meter_mic = 0.0;
         self.meter_out = 0.0;
         self.meter_n = 0;
+        let tone_att = |t: &Tone| {
+            let now = t.dc * t.dc + t.ds * t.ds;
+            (t.base_pow > 0.0).then(|| power_db(t.base_pow) - power_db(now))
+        };
+        let active: Vec<&Tone> = self.tones.iter().filter(|t| t.hz > 0.0).collect();
         let attenuation_db = match (self.phase, self.baseline_power) {
+            (Phase::Run, _) if self.tonal => {
+                let base: f32 = active.iter().map(|t| t.base_pow).sum();
+                let now: f32 = active.iter().map(|t| t.dc * t.dc + t.ds * t.ds).sum();
+                (base > 0.0).then(|| power_db(base) - power_db(now))
+            }
             (Phase::Run, Some(b)) => Some(power_db(b as f32) - power_db(pb as f32)),
             _ => None,
         };
+        let tones: Vec<(f32, Option<f32>)> =
+            active.iter().map(|t| (t.hz, if self.phase == Phase::Run { tone_att(t) } else { None })).collect();
         // segurança: se está piorando o microfone, pausa e pede nova calibração
         if let Some(a) = attenuation_db {
             if a < -WORSE_DB {
@@ -565,6 +730,8 @@ impl Anc {
             out_db: power_db(po as f32),
             attenuation_db: if self.phase == Phase::Run { attenuation_db } else { None },
             resets: self.resets,
+            mode: if self.tonal { "tons" } else { "banda" }.to_string(),
+            tones,
             note: self.note.take(),
         });
     }
@@ -725,10 +892,14 @@ mod tests {
     use super::*;
 
     /// Simula sala com zumbido e o caminho com `delay_ms`; calibra, liga e mede.
-    fn simula(delay_ms: f32) -> AncStatus {
+    /// `tons`: modo tons (com rajadas de "voz" por cima); senão, modo banda.
+    fn simula_modo(delay_ms: f32, tons: bool) -> AncStatus {
         let rate = 16_000u32;
-        let p = AncParams::default();
+        let p = AncParams { mode: if tons { "tons" } else { "banda" }.into(), ..AncParams::default() };
         let ctl = AncControl::new(&p, true);
+        if tons {
+            ctl.set_tones(&[60.0, 120.0, 180.0]);
+        }
         let mut anc = Anc::new(rate, &p);
         let delay = (delay_ms / 1000.0 * rate as f32) as usize;
         let mut s_true = vec![0.0f32; delay + 8];
@@ -750,10 +921,13 @@ mod tests {
                 }
             }
             let t = n as f32 / rate as f32;
+            // rajadas de "voz": 0,3 s de ruído forte a cada 4 s, só no modo tons
+            let voz = if tons && (t % 4.0) < 0.3 { 0.05 * rng.next_f32() } else { 0.0 };
             let d = 0.05 * (tau * 60.0 * t).sin()
                 + 0.03 * (tau * 120.0 * t + 1.0).sin()
                 + 0.02 * (tau * 180.0 * t + 2.0).sin()
-                + 0.005 * rng.next_f32();
+                + 0.005 * rng.next_f32()
+                + voz;
             let mic = d + dot(&s_true, ytrue.window());
             let y = anc.process(mic);
             ytrue.push(y);
@@ -765,6 +939,19 @@ mod tests {
             }
         }
         last.unwrap()
+    }
+
+    fn simula(delay_ms: f32) -> AncStatus {
+        simula_modo(delay_ms, false)
+    }
+
+    #[test]
+    fn modo_tons_cancela_com_latencia_grande_e_voz() {
+        let s = simula_modo(250.0, true);
+        println!("{s:?}");
+        assert_eq!(s.state, "cancelando");
+        assert_eq!(s.resets, 0);
+        assert!(s.attenuation_db.unwrap() > 15.0, "{:?}", s.attenuation_db);
     }
 
     #[test]
