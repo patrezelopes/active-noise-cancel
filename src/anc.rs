@@ -31,7 +31,7 @@ const CAL_SETTLE_S: f32 = 0.5;
 const CAL_S: f32 = 6.0;
 const BASELINE_S: f32 = 2.0;
 /// Maior latência alto-falante→microfone aceita (s).
-const MAX_LAG_S: f32 = 0.5;
+const MAX_LAG_S: f32 = 1.0;
 /// Coeficientes do modelo em volta do atraso medido.
 const FIR_LEN: usize = 512;
 /// Quantas amostras do FIR ficam antes do pico da correlação.
@@ -133,6 +133,8 @@ enum Phase {
 struct CalJob {
     out: Vec<f32>,
     mic: Vec<f32>,
+    /// Potência do microfone no silêncio antes do chiado (para saber se ele ouviu o chiado).
+    quiet_pow: f64,
 }
 
 struct CalResult {
@@ -168,6 +170,8 @@ pub struct Anc {
     cal_out: Vec<f32>,
     cal_mic: Vec<f32>,
     cal_pos: usize,
+    quiet_acc: f64,
+    quiet_n: u64,
     cal_tx: Sender<CalJob>,
     cal_rx: Receiver<CalResult>,
 
@@ -230,6 +234,8 @@ impl Anc {
             cal_out: vec![0.0; cal_len],
             cal_mic: vec![0.0; cal_len],
             cal_pos: 0,
+            quiet_acc: 0.0,
+            quiet_n: 0,
             cal_tx,
             cal_rx,
             baseline_acc: 0.0,
@@ -296,6 +302,8 @@ impl Anc {
         if c.calibrate.swap(false, Ordering::Relaxed) && self.phase != Phase::CalWait {
             self.uncalibrate(None);
             self.cal_pos = 0;
+            self.quiet_acc = 0.0;
+            self.quiet_n = 0;
             self.enter(Phase::CalSettle, CAL_SETTLE_S);
         }
         if self.phase == Phase::CalWait {
@@ -353,7 +361,12 @@ impl Anc {
     pub fn process(&mut self, mic: f32) -> f32 {
         let mic = if mic.is_finite() { mic } else { 0.0 };
         let raw = match self.phase {
-            Phase::Idle | Phase::CalSettle | Phase::CalWait => 0.0,
+            Phase::CalSettle => {
+                self.quiet_acc += (mic as f64).powi(2);
+                self.quiet_n += 1;
+                0.0
+            }
+            Phase::Idle | Phase::CalWait => 0.0,
             Phase::Calibrate => {
                 let y = self.rng.next_f32() * self.calib_level * 1.732; // RMS = calib_level
                 if self.cal_pos < self.cal_out.len() {
@@ -394,7 +407,8 @@ impl Anc {
                 self.enter(Phase::Calibrate, CAL_S);
             }
             Phase::Calibrate => {
-                let job = CalJob { out: std::mem::take(&mut self.cal_out), mic: std::mem::take(&mut self.cal_mic) };
+                let quiet_pow = self.quiet_acc / self.quiet_n.max(1) as f64;
+                let job = CalJob { out: std::mem::take(&mut self.cal_out), mic: std::mem::take(&mut self.cal_mic), quiet_pow };
                 if self.cal_tx.send(job).is_ok() {
                     self.enter(Phase::CalWait, 0.0);
                 } else {
@@ -543,7 +557,7 @@ fn identify(job: CalJob, max_lag: usize) -> CalResult {
         *x *= y.conj();
     }
     inv.process(&mut a);
-    let (lag, _) = (1..=max_lag).fold((1, 0f32), |(bk, bv), k| {
+    let (lag, peak) = (1..=max_lag).fold((1, 0f32), |(bk, bv), k| {
         let v = a[k].re.abs();
         if v > bv {
             (k, v)
@@ -551,6 +565,16 @@ fn identify(job: CalJob, max_lag: usize) -> CalResult {
             (bk, bv)
         }
     });
+    // nitidez do pico: pico / mediana de |r| (um caminho real dá um pico bem destacado)
+    let mut mags: Vec<f32> = (1..=max_lag).map(|k| a[k].re.abs()).collect();
+    mags.sort_by(|x, y| x.total_cmp(y));
+    let sharp_db = 20.0 * (peak / mags[mags.len() / 2].max(1e-20)).log10();
+    let diag = format!(
+        "microfone: {:.0} dBFS antes do chiado, {:.0} dBFS durante; pico do atraso {:.0} dB acima do resto",
+        10.0 * job.quiet_pow.max(1e-12).log10(),
+        10.0 * mic_pow.max(1e-12).log10(),
+        sharp_db
+    );
 
     // 2) FIR curto em volta do atraso, por NLMS em várias passadas sobre a gravação.
     //    Convenção do callback: janela[j] = out[i−1−j]; o pico em `lag` fica em j = lag−1.
@@ -578,7 +602,7 @@ fn identify(job: CalJob, max_lag: usize) -> CalResult {
     let latency_ms = lag as f32 * 1000.0 / rate_hz;
     if !quality.is_finite() || quality < MIN_CAL_DB {
         let note = format!(
-            "calibração recusada: o modelo explicou só {quality:.1} dB do microfone (latência estimada {latency_ms:.0} ms). \
+            "calibração recusada: o modelo explicou só {quality:.1} dB do microfone (latência estimada {latency_ms:.0} ms; {diag}). \
              Aumente o volume da calibração ou dos alto-falantes, aproxime o microfone e evite barulho durante a medição"
         );
         return fail(job, note);
@@ -586,7 +610,7 @@ fn identify(job: CalJob, max_lag: usize) -> CalResult {
     CalResult {
         job,
         model: Some((off, fir, quality, latency_ms)),
-        note: Some(format!("calibrado: latência {latency_ms:.0} ms, modelo do caminho {quality:.1} dB")),
+        note: Some(format!("calibrado: latência {latency_ms:.0} ms, modelo do caminho {quality:.1} dB ({diag})")),
     }
 }
 
