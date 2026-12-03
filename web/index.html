@@ -136,7 +136,7 @@
     --bs-btn-hover-color: var(--m-rec); --bs-btn-hover-bg: var(--m-rec-soft); --bs-btn-hover-border-color: var(--m-rec);
     --bs-btn-active-color: var(--m-rec); --bs-btn-active-bg: var(--m-rec-soft); --bs-btn-active-border-color: var(--m-rec);
   }
-  /* segmentados (zoom, cor do ruído, filtros, rótulos, mascarar/ignorar): selecionado em verde */
+  /* segmentados (zoom, filtros, rótulos): selecionado em verde */
   .btn-seg {
     --bs-btn-color: var(--m-ivory-2); --bs-btn-bg: var(--m-raised); --bs-btn-border-color: var(--m-ctl-border);
     --bs-btn-hover-color: var(--m-ivory); --bs-btn-hover-bg: var(--m-hover); --bs-btn-hover-border-color: var(--m-ctl-border);
@@ -145,7 +145,7 @@
   }
   .btn-check:checked + .btn-seg, .btn-seg.active { z-index: 1; }
   .transport .btn { height: 44px; display: inline-flex; align-items: center; gap: .5rem; padding: 0 .875rem; font-size: .875rem; }
-  .transport #btn-power { min-width: 7.5rem; justify-content: center; }
+  .transport #btn-power { min-width: 12.5rem; justify-content: center; }
   .touch { min-height: 44px; min-width: 44px; }
 
   /* ---------- etiquetas ---------- */
@@ -186,7 +186,10 @@
   .strip { flex: none; width: 104px; background: var(--m-strip); border: 1px solid var(--m-border); border-radius: 4px;
            padding: .5rem .375rem; display: flex; flex-direction: column; align-items: center; gap: .5rem; }
   .strip-master { width: 132px; background: var(--m-raised); border-color: var(--m-ctl-border); }
-  .strip-gen { width: 124px; align-items: stretch; }
+  .strip-att { flex: 1 1 12rem; min-width: 12rem; width: auto; justify-content: center; gap: .75rem; }
+  .att-visor { width: 100%; padding: .75rem .5rem; text-align: center; line-height: 1.1; }
+  .att-visor .att-main { font-family: var(--bs-font-monospace); font-size: 2.4rem; font-weight: 700; }
+  .att-visor .lcd-cap { font-size: .7rem; letter-spacing: .12em; color: var(--m-ivory-2); }
   .strip-name { font-size: .75rem; font-weight: 600; text-align: center; }
   .strip-sub { font-size: .7rem; color: var(--m-ivory-2); text-align: center; line-height: 1.3; }
   .strip .readout { width: 100%; }
@@ -207,8 +210,6 @@
     background: linear-gradient(to bottom, var(--m-cap-1) 0, var(--m-cap-2) 44%, var(--m-cap-line) 44%, var(--m-cap-line) 56%, var(--m-cap-3) 56%, var(--m-cap-4) 100%);
   }
   input.fader:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 4px; }
-  .gen-btn { height: 44px; display: flex; align-items: center; gap: .5rem; padding: 0 .5rem; font-size: .75rem; }
-  .gen-btn svg path { stroke: currentColor; }
 
   /* medidores segmentados */
   .meter { position: relative; width: 16px; height: 200px; border-radius: 2px; overflow: hidden;
@@ -233,6 +234,9 @@
   .knob-cell label { font-size: .8rem; font-weight: 500; }
   .knob-cell .form-text { font-size: .7rem; max-width: 12rem; }
 
+  .diag dt { font-weight: 500; font-size: .8rem; color: var(--m-ivory-2); }
+  .diag dd { font-family: var(--bs-font-monospace); font-size: .85rem; margin-bottom: 0; }
+
   .table td, .table th { vertical-align: middle; }
 </style>
 </head>
@@ -251,7 +255,7 @@
 
     <div class="d-flex flex-wrap align-items-center gap-2">
       <button type="button" class="btn btn-surface" id="btn-power" aria-pressed="false">
-        <i class="bi bi-power" aria-hidden="true"></i> <span>Desligado</span>
+        <i class="bi bi-power" aria-hidden="true"></i> <span>Cancelamento desligado</span>
       </button>
       <button type="button" class="btn btn-surface" id="btn-cal" data-bs-toggle="modal" data-bs-target="#modal-cal">
         <i class="bi bi-bullseye" aria-hidden="true"></i> Calibrar
@@ -261,10 +265,10 @@
       </button>
     </div>
 
-    <div class="lcd well d-flex align-items-center gap-3 px-3 py-1 font-monospace flex-grow-1 flex-xl-grow-0" role="group" aria-label="Visor do mascaramento">
+    <div class="lcd well d-flex align-items-center gap-3 px-3 py-1 font-monospace flex-grow-1 flex-xl-grow-0" role="group" aria-label="Visor do cancelador">
       <div class="d-flex flex-column">
-        <span class="lcd-cap">MASCARAMENTO</span>
-        <span class="lcd-main num text-nowrap" id="lcd-gain">—</span>
+        <span class="lcd-cap">ATENUAÇÃO</span>
+        <span class="lcd-main num text-nowrap" id="lcd-att">—</span>
       </div>
       <div class="d-flex flex-column gap-1 flex-grow-1 small">
         <span id="lcd-state">conectando…</span>
@@ -325,6 +329,20 @@
           </div>
           <div class="track">
             <div class="track-head">
+              <div class="fw-semibold small"><span class="dot dot-accent" aria-hidden="true"></span>Anti-ruído</div>
+              <div class="small text-body-secondary text-truncate num" id="tl-out-sub">—</div>
+            </div>
+            <div class="track-body"><canvas id="tl-out" style="height: 52px" role="img" aria-label="Nível do anti-ruído enviado aos monitores"></canvas></div>
+          </div>
+          <div class="track">
+            <div class="track-head">
+              <div class="fw-semibold small"><span class="dot dot-accent" aria-hidden="true"></span>Atenuação</div>
+              <div class="small text-body-secondary text-truncate num" id="tl-att-sub">—</div>
+            </div>
+            <div class="track-body"><canvas id="tl-att" style="height: 84px" role="img" aria-label="Atenuação do ruído no microfone, de 0 a menos 30 dB"></canvas></div>
+          </div>
+          <div class="track">
+            <div class="track-head">
               <div class="fw-semibold small"><span class="dot dot-bark" aria-hidden="true"></span>Latido</div>
               <div class="small text-body-secondary text-truncate num" id="tl-bark-sub">—</div>
             </div>
@@ -340,16 +358,9 @@
           <div class="track">
             <div class="track-head">
               <div class="fw-semibold small"><span class="dot" aria-hidden="true"></span>Outros sons</div>
-              <div class="small text-body-secondary text-truncate">ignorados</div>
+              <div class="small text-body-secondary text-truncate">voz, porta, trânsito</div>
             </div>
-            <div class="track-body"><canvas id="tl-other" style="height: 36px" role="img" aria-label="Sons reconhecidos que estão como ignorar"></canvas></div>
-          </div>
-          <div class="track">
-            <div class="track-head">
-              <div class="fw-semibold small"><span class="dot dot-accent" aria-hidden="true"></span>Mascaramento</div>
-              <div class="small text-body-secondary text-truncate num" id="tl-mask-sub">—</div>
-            </div>
-            <div class="track-body"><canvas id="tl-mask" style="height: 84px" role="img" aria-label="Volume do mascaramento e teto"></canvas></div>
+            <div class="track-body"><canvas id="tl-other" style="height: 36px" role="img" aria-label="Outros sons reconhecidos pelo classificador"></canvas></div>
           </div>
         </div>
       </section>
@@ -363,7 +374,7 @@
           <span class="tag tag-latido">faixa do latido 400 Hz–4 kHz</span>
         </div>
         <div class="card-body">
-          <canvas id="spec" role="img" aria-label="Espectro do microfone de 60 Hz a 12 kHz"></canvas>
+          <canvas id="spec" role="img" aria-label="Espectro do microfone até 8 kHz"></canvas>
           <div class="row g-3 mt-1">
             <div class="col-sm-6">
               <div class="d-flex justify-content-between small">
@@ -412,11 +423,10 @@
               <div class="fs-4 fw-semibold" id="cls-now">—</div>
               <div class="small text-body-secondary num" id="cls-now-sub"></div>
             </div>
-            <div class="ms-auto text-end small" id="cls-action"></div>
           </div>
 
           <ul class="list-group list-group-flush mb-2" id="cls-list"></ul>
-          <p class="small text-body-secondary mb-3">A linha marca 50%: acima disso o som conta como detectado. O botão diz se o programa mascara ou ignora cada tipo de som.</p>
+          <p class="small text-body-secondary mb-3">A linha marca 50%: acima disso o som conta como detectado. É só informação: o cancelador age sobre tudo o que o microfone capta.</p>
           <p class="small text-body-secondary d-none mb-3" id="cls-top"></p>
 
           <h3 class="small fw-semibold text-uppercase text-body-secondary" style="letter-spacing: .08em">Últimas detecções</h3>
@@ -435,46 +445,38 @@
       </section>
     </div>
 
-    <!-- 5. Mixer -->
+    <!-- 5. Cancelador (mixer) -->
     <div class="col-xxl-7">
       <section class="card h-100" aria-labelledby="h-mixer">
-        <div class="card-header">
-          <h2 class="mb-0" id="h-mixer">Mixer · volumes do mascaramento</h2>
+        <div class="card-header d-flex flex-wrap align-items-center gap-2">
+          <h2 class="mb-0 me-auto" id="h-mixer">Cancelador · fase oposta</h2>
+          <span class="tag" id="anc-state-tag">—</span>
         </div>
-        <div class="card-body d-flex gap-1 overflow-x-auto p-2">
+        <div class="card-body d-flex flex-wrap gap-1 p-2">
           <div class="d-flex gap-1" id="faders"></div>
 
-          <div class="strip strip-gen" role="radiogroup" aria-labelledby="gen-name">
-            <span class="strip-name" id="gen-name">Gerador</span>
-            <span class="strip-sub">cor do ruído</span>
-            <input type="radio" class="btn-check" name="color" id="color-rosa" value="rosa">
-            <label class="btn btn-seg gen-btn" for="color-rosa">
-              <svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><path d="M0 7 L2 4 L4 9 L6 3 L8 10 L10 5 L12 8 L14 4 L16 9 L18 6 L20 8 L22 5 L24 8 L26 6 L28 7" fill="none" stroke-width="1.5"/></svg>Rosa
-            </label>
-            <input type="radio" class="btn-check" name="color" id="color-marrom" value="marrom">
-            <label class="btn btn-seg gen-btn" for="color-marrom">
-              <svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><path d="M0 9 C4 3 7 3 10 7 S16 12 20 6 S26 4 28 8" fill="none" stroke-width="1.5"/></svg>Marrom
-            </label>
-            <input type="radio" class="btn-check" name="color" id="color-branco" value="branco">
-            <label class="btn btn-seg gen-btn" for="color-branco">
-              <svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><path d="M0 7 L1 2 L2 12 L3 3 L4 11 L5 1 L6 13 L7 4 L8 10 L9 2 L10 12 L11 3 L12 11 L13 2 L14 12 L15 4 L16 10 L17 1 L18 13 L19 3 L20 11 L21 2 L22 12 L23 4 L24 10 L25 3 L26 11 L27 5 L28 7" fill="none" stroke-width="1.5"/></svg>Branco
-            </label>
-            <span class="strip-sub mt-auto">Rosa cobre melhor latidos; marrom é mais grave; branco é o mais chiado.</span>
+          <div class="strip strip-att">
+            <div class="att-visor well" role="group" aria-label="Atenuação atual">
+              <div class="lcd-cap">ATENUAÇÃO</div>
+              <div class="att-main num text-nowrap" id="att-big">—</div>
+              <div class="small text-body-secondary" id="att-big-sub">—</div>
+            </div>
+            <p class="strip-sub text-start mb-0 px-1">Funciona melhor em sons graves e repetitivos, perto do microfone: posicione o microfone onde fica a sua cabeça.</p>
           </div>
 
-          <div class="strip strip-master ms-auto">
-            <span class="strip-name" style="letter-spacing: .08em">MASTER</span>
+          <div class="strip strip-master">
+            <span class="strip-name" style="letter-spacing: .08em">MEDIDORES</span>
             <div class="d-flex gap-3">
               <div class="d-flex flex-column align-items-center gap-1">
                 <span class="readout num" id="m-in-val">—</span>
-                <div class="meter" role="meter" aria-label="Entrada" aria-valuemin="-70" aria-valuemax="0" id="m-in">
+                <div class="meter" role="meter" aria-label="Microfone" aria-valuemin="-70" aria-valuemax="0" id="m-in">
                   <div class="meter-mask"></div><div class="meter-seg"></div>
                 </div>
                 <span class="small fw-semibold text-body-secondary">IN</span>
               </div>
               <div class="d-flex flex-column align-items-center gap-1">
                 <span class="readout num" id="m-out-val">—</span>
-                <div class="meter" role="meter" aria-label="Saída do mascaramento" aria-valuemin="-70" aria-valuemax="0" id="m-out">
+                <div class="meter" role="meter" aria-label="Anti-ruído" aria-valuemin="-70" aria-valuemax="0" id="m-out">
                   <div class="meter-mask"></div><div class="meter-seg"></div>
                 </div>
                 <span class="small fw-semibold text-body-secondary">OUT</span>
@@ -485,21 +487,28 @@
       </section>
     </div>
 
-    <!-- 6. Rack do detector -->
+    <!-- 6. Rack do cancelador -->
     <div class="col-xxl-5">
       <section class="card h-100" aria-labelledby="h-rack">
         <div class="card-header d-flex flex-wrap align-items-center gap-2">
-          <h2 class="mb-0 me-auto" id="h-rack">Rack · detector</h2>
+          <h2 class="mb-0 me-auto" id="h-rack">Rack · parâmetros do cancelador</h2>
           <span class="tag" id="cal-badge">—</span>
         </div>
         <div class="card-body p-2">
           <div class="alert alert-secondary small py-2 mb-2 d-none" id="cal-warn" role="status">
             <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
-            Ainda não calibrado. Sem calibração a chuva não é detectada e o programa pode confundir o próprio ruído com barulho de fora.
+            Ainda não calibrado. O cancelador precisa medir o caminho monitores→microfone antes de ligar: clique em Calibrar.
           </div>
           <div class="rack-panel">
-            <div class="row row-cols-2 row-cols-sm-3 g-3" id="rack"></div>
+            <div class="row row-cols-2 g-3" id="rack"></div>
           </div>
+          <dl class="diag row g-2 mt-2 mb-0 px-1" aria-label="Diagnóstico do cancelador">
+            <div class="col-6 col-sm-3"><dt>Modelo do caminho</dt><dd class="num" id="dg-quality">—</dd></div>
+            <div class="col-6 col-sm-3"><dt>Latência medida</dt><dd class="num" id="dg-latency">—</dd></div>
+            <div class="col-6 col-sm-3"><dt>Filtro zerado</dt><dd class="num" id="dg-resets">—</dd></div>
+            <div class="col-6 col-sm-3"><dt>Coeficientes</dt><dd class="num" id="dg-taps">—</dd></div>
+          </dl>
+          <p class="small text-body-secondary mt-2 mb-0 px-1">Modelo do caminho: qualidade da medição feita na calibração (mais é melhor). Filtro zerado: quantas vezes o filtro divergiu e recomeçou.</p>
         </div>
       </section>
     </div>
@@ -579,8 +588,8 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
       </div>
       <div class="modal-body">
-        <p>Leva cerca de 12 s: mede 3 s de silêncio e depois toca 3 s de cada cor de ruído no <strong>volume do teto</strong> (<span class="num" id="modal-cal-max">—</span>).</p>
-        <p class="mb-0 text-body-secondary">Faça num momento calmo, com os monitores no volume físico que vai usar. Refaça se mudar o volume dos monitores, a posição do microfone ou os dispositivos.</p>
+        <p>Toca um chiado curto e baixo pelos monitores, por cerca de 8 s, a <span class="num" id="modal-cal-level">—</span>, para medir o caminho dos monitores até o microfone. O cancelador usa essa medida para acertar a fase oposta.</p>
+        <p class="mb-0 text-body-secondary">Faça num momento calmo, com os monitores no volume físico que vai usar. Refaça se mover o microfone ou os monitores, ou se mudar o volume ou os dispositivos.</p>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-surface touch" data-bs-dismiss="modal">Cancelar</button>
@@ -602,8 +611,9 @@ const num = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
 const db = (v, d = 1) => (v > 0 ? '+' : '') + num(v, d) + ' dB';
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const pct = (v, lo, hi) => clamp((v - lo) / (hi - lo) * 100, 0, 100);
-const MUTE = -90;          // abaixo disso o mascaramento está mudo
+const MUTE = -90;          // abaixo disso o nível conta como silêncio
 const OWN_GOAL = 300;      // meta de amostras rotuladas para o modelo próprio
+const MINUS = '−';
 
 const CATS = [
   { key: 'latido',   label: 'Latido',         bar: 'bg-warning' },
@@ -613,14 +623,35 @@ const CATS = [
   { key: 'transito', label: 'Trânsito',       bar: 'bg-secondary' },
   { key: 'calmo',    label: 'Ambiente calmo', bar: 'bg-secondary' },
 ];
-const REACT_DEFAULT = { latido: true, chuva: true, voz: false, porta: false, transito: true, calmo: false };
 const catLabel = (k) => (CATS.find((c) => c.key === k) || { label: k }).label;
 const kindText = (k) => (k === 'latido' ? ' text-warning' : k === 'chuva' ? ' text-info' : '');
 const TRIGGER_TAG = { latido: 'tag-latido', chuva: 'tag-chuva' };
+const isOther = (k) => k !== 'latido' && k !== 'chuva' && k !== 'calmo';
+
+// Atenuação: positiva quando reduz; mostrada como redução ("−9,4 dB").
+const attText = (a, d = 1) => (a == null ? '—' : (a >= 0 ? MINUS : '+') + num(Math.abs(a), d) + ' dB');
+const sci = (v) => {
+  if (!v) return '0';
+  const [m, e] = Number(v).toExponential(1).split('e');
+  return m.replace('.', ',') + '·10' + String(+e).replace('-', MINUS).replace(/\d/g, (c) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[c]).replace(MINUS, '⁻');
+};
 
 let cfg = null;            // config como veio do servidor (preserva campos desconhecidos)
 let last = null;           // último /api/status
 let online = false;
+
+// Chaves de config com ponto ("anc.mu") apontam para objetos aninhados.
+function getK(path) {
+  let o = cfg;
+  for (const p of path.split('.')) { if (o == null) return undefined; o = o[p]; }
+  return o;
+}
+function setK(path, v) {
+  const ps = path.split('.');
+  let o = cfg;
+  for (const p of ps.slice(0, -1)) { if (o[p] == null || typeof o[p] !== 'object') o[p] = {}; o = o[p]; }
+  o[ps[ps.length - 1]] = v;
+}
 
 // ------------------------------------------------------------------ avisos
 function toast(msg, important = false) {
@@ -660,44 +691,51 @@ const post = (path, body) => api(path, {
 
 // ------------------------------------------------------------------ controles de config
 const FADERS = [
-  { key: 'min_db',        name: 'Fundo',  sub: 'sempre ligado' },
-  { key: 'bark_level_db', name: 'Latido', sub: 'volume no latido' },
-  { key: 'rain_level_db', name: 'Chuva',  sub: 'volume no início' },
-  { key: 'max_db',        name: 'Teto',   sub: 'nunca passa disso' },
+  { key: 'anc.max_out_db',     name: 'Saída máx.', sub: 'teto do anti-ruído', min: -40, max: -3, ticks: [-3, -10, -20, -30, -40] },
+  { key: 'anc.calib_level_db', name: 'Calibração', sub: 'nível do chiado', min: -40, max: -10, ticks: [-10, -20, -30, -40] },
 ];
+// log: o input vai de 0 a 1000 e o valor real é min·(max/min)^(x/1000).
+const MU_MIN = 0.00002, MU_MAX = 0.001;
+const muWord = (v) => { const t = Math.log(v / MU_MIN) / Math.log(MU_MAX / MU_MIN); return t < 0.34 ? 'lento' : t < 0.67 ? 'médio' : 'rápido'; };
 const KNOBS = [
-  { group: 'LATIDO',   key: 'bark_sensitivity_db', name: 'Sensibilidade', min: 4, max: 30, step: 1, unit: ' dB', d: 0, help: 'Menor = dispara mais fácil.' },
-  { group: 'LATIDO',   key: 'bark_hold_s', name: 'Manter', min: 1, max: 60, step: 1, unit: ' s', d: 0, help: 'Volume alto após o último latido.' },
-  { group: 'CHUVA',    key: 'rain_threshold_db', name: 'Limiar', min: 2, max: 25, step: 1, unit: ' dB', d: 0, help: 'Acima do ambiente calmo.' },
-  { group: 'CHUVA',    key: 'rain_follow', name: 'Acompanhar', min: 0, max: 2, step: 0.1, unit: '×', d: 1, help: 'dB a mais por dB de chuva.' },
-  { group: 'RESPOSTA', key: 'attack_s', name: 'Subida', min: 0.05, max: 2, step: 0.05, unit: ' s', d: 2, help: 'Quão rápido sobe.' },
-  { group: 'RESPOSTA', key: 'release_s', name: 'Descida', min: 1, max: 60, step: 1, unit: ' s', d: 0, help: 'Lenta = menos perceptível.' },
+  { group: 'CANCELADOR', key: 'anc.mu', name: 'Adaptação', min: MU_MIN, max: MU_MAX, log: true,
+    fmt: (v) => `${muWord(v)} · ${sci(v)}`, help: 'Lento é estável; rápido segue sons que mudam, mas pode divergir.' },
+  { group: 'CANCELADOR', key: 'anc.leak', name: 'Vazamento', min: 0, max: 0.0001, step: 0.000001,
+    fmt: (v) => sci(v), help: 'Puxa o filtro para zero aos poucos. Mais = mais estável, cancela menos.' },
+  { group: 'LATIDO (INFO)', key: 'bark_sensitivity_db', name: 'Sensibilidade', min: 4, max: 30, step: 1,
+    fmt: (v) => num(v, 0) + ' dB', help: 'Menor = detecta mais fácil.' },
+  { group: 'CHUVA (INFO)', key: 'rain_threshold_db', name: 'Limiar', min: 2, max: 25, step: 1,
+    fmt: (v) => num(v, 0) + ' dB', help: 'Acima do ambiente calmo.' },
 ];
 const FMT = {
-  min_db: (v) => (v <= -60 ? 'OFF' : num(v, 0) + ' dB'),
-  bark_level_db: (v) => num(v, 0) + ' dB',
-  rain_level_db: (v) => num(v, 0) + ' dB',
-  max_db: (v) => num(v, 0) + ' dB',
+  'anc.max_out_db': (v) => num(v, 0) + ' dB',
+  'anc.calib_level_db': (v) => num(v, 0) + ' dB',
   background_every_min: (v) => (v <= 0 ? 'nunca' : num(v, 0) + ' min'),
   max_storage_mb: (v) => (v >= 1000 ? num(v / 1000, 1) + ' GB' : num(v, 0) + ' MB'),
 };
-for (const k of KNOBS) FMT[k.key] = (v) => num(v, k.d) + k.unit;
+for (const k of KNOBS) FMT[k.key] = k.fmt;
 const fmt = (k, v) => (FMT[k] || String)(v);
+const knobOf = (key) => KNOBS.find((x) => x.key === key);
+// valor real -> valor do input (e volta), para knobs logarítmicos
+const toInput = (k, v) => (k && k.log ? Math.round(1000 * Math.log(clamp(v, k.min, k.max) / k.min) / Math.log(k.max / k.min)) : v);
+const fromInput = (k, x) => (k && k.log ? k.min * Math.pow(k.max / k.min, x / 1000) : x);
+const keyId = (key) => key.replace('.', '-');
 
 function buildMixer() {
   // a escala acompanha o curso do botão do fader (9 px de folga em cima e embaixo)
-  const scale = [0, -10, -20, -30, -40, -50, -60]
-    .map((d) => `<span style="top: calc(9px + (100% - 18px) * ${-d / 60})">${d}</span>`).join('');
-  $('#faders').innerHTML = FADERS.map((f) => `
+  $('#faders').innerHTML = FADERS.map((f) => {
+    const scale = f.ticks.map((d) => `<span style="top: calc(9px + (100% - 18px) * ${(f.max - d) / (f.max - f.min)})">${d}</span>`).join('');
+    return `
     <div class="strip">
-      <label class="strip-name" for="fd-${f.key}">${f.name}</label>
-      <output class="readout num" for="fd-${f.key}" data-out="${f.key}">—</output>
+      <label class="strip-name" for="fd-${keyId(f.key)}">${f.name}</label>
+      <output class="readout num" for="fd-${keyId(f.key)}" data-out="${f.key}">—</output>
       <div class="d-flex gap-1">
         <div class="fader-scale num" aria-hidden="true">${scale}</div>
-        <input type="range" class="fader" id="fd-${f.key}" data-key="${f.key}" min="-60" max="0" step="1">
+        <input type="range" class="fader" id="fd-${keyId(f.key)}" data-key="${f.key}" min="${f.min}" max="${f.max}" step="1">
       </div>
       <span class="strip-sub">${f.sub}</span>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
 
 // Arco do knob: ângulos em graus a partir do topo, sentido horário, raio 18 em viewBox 48.
@@ -707,7 +745,10 @@ function arc(a0, a1) {
   return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A 18 18 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
 }
 function buildRack() {
-  $('#rack').innerHTML = KNOBS.map((k) => `
+  $('#rack').innerHTML = KNOBS.map((k) => {
+    const id = keyId(k.key);
+    const range = k.log ? 'min="0" max="1000" step="1"' : `min="${k.min}" max="${k.max}" step="${k.step}"`;
+    return `
     <div class="col">
       <div class="knob-cell">
         <span class="knob-group">${k.group}</span>
@@ -719,16 +760,18 @@ function buildRack() {
             <circle class="k-cap" cx="24" cy="24" r="11"/>
             <line class="k-ptr" data-ptr="${k.key}" x1="24" y1="24" x2="24" y2="14" stroke-width="2" stroke-linecap="round"/>
           </svg>
-          <input type="range" id="rk-${k.key}" data-key="${k.key}" min="${k.min}" max="${k.max}" step="${k.step}" aria-describedby="rk-${k.key}-help">
+          <input type="range" id="rk-${id}" data-key="${k.key}" ${range} aria-describedby="rk-${id}-help">
         </div>
-        <label for="rk-${k.key}">${k.name}</label>
-        <output class="readout num" for="rk-${k.key}" data-out="${k.key}">—</output>
-        <div class="form-text mt-0" id="rk-${k.key}-help">${k.help}</div>
+        <label for="rk-${id}">${k.name}</label>
+        <output class="readout num" for="rk-${id}" data-out="${k.key}">—</output>
+        <div class="form-text mt-0" id="rk-${id}-help">${k.help}</div>
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
 function drawKnob(k, v) {
-  const rot = -135 + 270 * clamp((v - k.min) / (k.max - k.min), 0, 1);
+  const t = k.log ? toInput(k, v) / 1000 : (v - k.min) / (k.max - k.min);
+  const rot = -135 + 270 * clamp(t, 0, 1);
   $(`[data-arc="${k.key}"]`).setAttribute('d', rot <= -134 ? '' : arc(-135, rot));
   $(`[data-ptr="${k.key}"]`).setAttribute('transform', `rotate(${rot.toFixed(1)} 24 24)`);
 }
@@ -737,30 +780,25 @@ function renderConfig() {
   if (!cfg) return;
   const active = document.activeElement;
   for (const el of $$('[data-key]')) {
-    const v = cfg[el.dataset.key];
-    if (v === undefined) continue;
+    const v = getK(el.dataset.key);
+    if (v === undefined || v === null) continue;
     if (el.type === 'checkbox') el.checked = !!v;
-    else if (el !== active || !dragging) el.value = v;
+    else if (el !== active || !dragging) el.value = toInput(knobOf(el.dataset.key), v);
   }
   for (const o of $$('[data-out]')) {
-    const v = cfg[o.dataset.out];
-    if (v !== undefined) o.textContent = fmt(o.dataset.out, v);
+    const v = getK(o.dataset.out);
+    if (v !== undefined && v !== null) o.textContent = fmt(o.dataset.out, v);
   }
-  for (const k of KNOBS) if (cfg[k.key] !== undefined) drawKnob(k, cfg[k.key]);
-  for (const r of $$('input[name="color"]')) r.checked = r.value === cfg.color;
+  for (const k of KNOBS) { const v = getK(k.key); if (v != null) drawKnob(k, v); }
   const pw = $('#btn-power');
   pw.className = `btn ${cfg.enabled ? 'btn-primary' : 'btn-surface'}`;
   pw.setAttribute('aria-pressed', String(!!cfg.enabled));
-  pw.querySelector('span').textContent = cfg.enabled ? 'Ligado' : 'Desligado';
-  $('#modal-cal-max').textContent = num(cfg.max_db, 0) + ' dB';
-  const cal = cfg.calibration;
-  $('#cal-warn').classList.toggle('d-none', !!cal);
-  const cb = $('#cal-badge');
-  cb.className = 'tag' + (cal ? ' tag-ok' : '');
-  cb.textContent = cal
-    ? 'calibrado ' + new Date(cal.created_ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-    : 'sem calibração';
-  renderReact();
+  pw.querySelector('span').textContent = cfg.enabled ? 'Cancelamento ligado' : 'Cancelamento desligado';
+  const lvl = getK('anc.calib_level_db');
+  $('#modal-cal-level').textContent = lvl == null ? '—' : num(lvl, 0) + ' dB';
+  const taps = [getK('anc.ctrl_taps'), getK('anc.sec_taps')];
+  $('#dg-taps').textContent = taps[0] != null && taps[1] != null ? `${taps[0]} / ${taps[1]}` : '—';
+  $('#dg-taps').title = 'filtro de controle / modelo do caminho';
   renderStorage();
 }
 
@@ -788,17 +826,16 @@ function bindConfigInputs() {
     el.addEventListener('pointerdown', () => { dragging = true; });
     el.addEventListener('pointerup', () => { dragging = false; });
     el.addEventListener('input', () => {
-      const key = el.dataset.key;
-      cfg[key] = el.type === 'checkbox' ? el.checked : parseFloat(el.value);
+      const key = el.dataset.key, k = knobOf(key);
+      const v = el.type === 'checkbox' ? el.checked : fromInput(k, parseFloat(el.value));
+      setK(key, v);
       const o = $(`[data-out="${key}"]`);
-      if (o) o.textContent = fmt(key, cfg[key]);
-      const k = KNOBS.find((x) => x.key === key);
-      if (k) drawKnob(k, cfg[key]);
+      if (o) o.textContent = fmt(key, v);
+      if (k) drawKnob(k, v);
       scheduleSave();
     });
     el.addEventListener('change', () => { dragging = false; scheduleSave(50); });
   }
-  for (const r of $$('input[name="color"]')) r.addEventListener('change', () => { cfg.color = r.value; saveNow(); });
   $('#btn-power').addEventListener('click', () => { cfg.enabled = !cfg.enabled; renderConfig(); saveNow(); });
 }
 
@@ -843,7 +880,7 @@ for (const [id, key, what] of [['#sel-input', 'input_device', 'Entrada'], ['#sel
   $(id).addEventListener('change', async (ev) => {
     cfg[key] = ev.target.value || null;
     await saveNow();
-    toast(`${what} trocada. A calibração foi descartada: calibre de novo num momento calmo.`, true);
+    toast(`${what} trocada. O caminho monitores→microfone mudou: calibre de novo num momento calmo.`, true);
     setTimeout(loadDevices, 1500);
   });
 }
@@ -857,16 +894,16 @@ for (const r of $$('#zoom input')) r.addEventListener('change', () => { zoomS = 
 
 function record(s) {
   const now = Date.now();
-  const ignored = [];
+  const other = [];
   const c = s.classifier;
   if (c && c.ready && Array.isArray(c.categories)) {
-    const react = reactMap();
-    for (const k of c.categories) if (k.score >= 0.5 && !react[k.key] && k.key !== 'calmo') ignored.push(k.key);
+    for (const k of c.categories) if (k.score >= 0.5 && isOther(k.key)) other.push(k.key);
   }
+  const a = s.anc || {};
   hist.push({
-    t: now, mic: s.input_db, bs: s.bark_score_db, ba: s.bark_active,
-    rx: s.rain_excess_db, ra: s.rain_active, g: s.gain_db, tg: s.target_db,
-    sens: cfg ? cfg.bark_sensitivity_db : null, rec: s.recording_clip, ign: ignored,
+    t: now, mic: a.mic_db ?? s.input_db, out: a.out_db, att: a.state === 'cancelando' ? a.attenuation_db : null,
+    bs: s.bark_score_db, ba: s.bark_active, rx: s.rain_excess_db, ra: s.rain_active,
+    sens: cfg ? cfg.bark_sensitivity_db : null, rec: s.recording_clip, oth: other,
   });
   while (hist.length && hist[0].t < now - HIST_MS) hist.shift();
   for (const e of s.events || []) events.set(`${e.t_ms}|${e.kind}|${e.source}`, e);
@@ -913,6 +950,18 @@ function drawTimeline() {
     g.fillStyle = fill;
     for (const p of vis) if (pred(p)) g.fillRect(x(p.t, w), y0, step(w), y1 - y0);
   };
+  const levels = (id, key, color, shade) => {
+    const { g, w, h } = ctx2d($(id));
+    gridLines(g, w, h);
+    if (shade) regions(g, w, h, shade, rgba(COL.recRgb, 0.15));
+    g.fillStyle = color;
+    for (const p of vis) {
+      const v = p[key];
+      if (v == null || v <= MUTE) continue;
+      const a = clamp((v + 90) / 80, 0, 1) * (h / 2 - 2);
+      g.fillRect(x(p.t, w), h / 2 - a, step(w), Math.max(1, 2 * a));
+    }
+  };
 
   // eixo
   {
@@ -926,16 +975,38 @@ function drawTimeline() {
       g.fillText(label, k === 0 ? gx + 4 : k === 6 ? gx - 4 : gx, h / 2);
     }
   }
-  // microfone
+  levels('#tl-mic', 'mic', COL.muted, (p) => p.rec);
+  levels('#tl-out', 'out', COL.accent);
+  // atenuação: 0 no topo, −30 dB embaixo; área preenchida do zero até a curva
   {
-    const { g, w, h } = ctx2d($('#tl-mic'));
+    const { g, w, h } = ctx2d($('#tl-att'));
     gridLines(g, w, h);
-    regions(g, w, h, (p) => p.rec, rgba(COL.recRgb, 0.15));
-    g.fillStyle = COL.muted;
+    const y = (a) => 4 + clamp(a, 0, 30) / 30 * (h - 8);
+    g.strokeStyle = COL.grid; g.setLineDash([2, 3]);
+    for (const d of [10, 20]) { const gy = Math.round(y(d)) + 0.5; g.beginPath(); g.moveTo(0, gy); g.lineTo(w, gy); g.stroke(); }
+    g.setLineDash([]);
+    // trechos contínuos (sem null)
+    const runs = [];
+    let cur = null;
     for (const p of vis) {
-      const a = clamp((p.mic + 90) / 80, 0, 1) * (h / 2 - 2);
-      g.fillRect(x(p.t, w), h / 2 - a, step(w), Math.max(1, 2 * a));
+      if (p.att == null) { cur = null; continue; }
+      if (!cur) runs.push(cur = []);
+      cur.push(p);
     }
+    for (const r of runs) {
+      g.beginPath(); g.moveTo(x(r[0].t, w), y(0));
+      for (const p of r) g.lineTo(x(p.t, w), y(p.att));
+      g.lineTo(x(r[r.length - 1].t, w), y(0)); g.closePath();
+      g.fillStyle = rgba(COL.accentRgb, 0.18); g.fill();
+      g.beginPath();
+      r.forEach((p, i) => (i ? g.lineTo(x(p.t, w), y(p.att)) : g.moveTo(x(p.t, w), y(p.att))));
+      g.strokeStyle = COL.accent; g.lineWidth = 1.5; g.stroke();
+    }
+    g.fillStyle = COL.muted; g.font = '10px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
+    g.fillText('0', 4, y(0) + 5);
+    g.fillText(MINUS + '10', 4, y(10));
+    g.fillText(MINUS + '20', 4, y(20));
+    g.fillText(MINUS + '30 dB', 4, y(30) - 5);
   }
   // latido: instante detectado (forte) + manter (fraco)
   {
@@ -970,45 +1041,19 @@ function drawTimeline() {
       g.setLineDash([]);
     }
   }
-  // outros sons (ignorados)
+  // outros sons (só informação)
   {
     const { g, w, h } = ctx2d($('#tl-other'));
     gridLines(g, w, h);
-    regions(g, w, h, (p) => p.ign && p.ign.length, rgba(COL.mutedRgb, 0.35), 8, h - 8);
+    regions(g, w, h, (p) => p.oth && p.oth.length, rgba(COL.mutedRgb, 0.35), 8, h - 8);
     g.font = '11px system-ui, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left';
     let lastX = -1e9;
     for (const e of [...events.values()].sort((a, b) => a.t_ms - b.t_ms)) {
-      if (e.action !== 'ignorado' || e.t_ms < now - span) continue;
+      if (!isOther(e.kind) || e.t_ms < now - span) continue;
       const ex = x(e.t_ms, w);
       g.fillStyle = COL.muted; g.fillRect(ex - 1, 4, 2, h - 8);
       const label = catLabel(e.kind);
       if (ex > lastX) { g.fillStyle = COL.text; g.fillText(label, ex + 4, h / 2); lastX = ex + g.measureText(label).width + 12; }
-    }
-  }
-  // mascaramento: volume, alvo e teto
-  {
-    const { g, w, h } = ctx2d($('#tl-mask'));
-    gridLines(g, w, h);
-    const y = (v) => 4 + (clamp(v, -70, 0) / -70) * (h - 8);
-    const yy = (v) => y(v <= MUTE ? -70 : v);
-    if (vis.length) {
-      g.beginPath(); g.moveTo(x(vis[0].t, w), h);
-      for (const p of vis) g.lineTo(x(p.t, w), yy(p.g));
-      g.lineTo(x(vis[vis.length - 1].t, w), h); g.closePath();
-      g.fillStyle = rgba(COL.accentRgb, 0.18); g.fill();
-      g.beginPath();
-      vis.forEach((p, i) => (i ? g.lineTo(x(p.t, w), yy(p.g)) : g.moveTo(x(p.t, w), yy(p.g))));
-      g.strokeStyle = COL.accent; g.lineWidth = 1.5; g.stroke();
-      g.beginPath();
-      vis.forEach((p, i) => (i ? g.lineTo(x(p.t, w), yy(p.tg)) : g.moveTo(x(p.t, w), yy(p.tg))));
-      g.setLineDash([2, 3]); g.strokeStyle = COL.muted; g.lineWidth = 1; g.stroke(); g.setLineDash([]);
-    }
-    if (cfg) {
-      const ty = y(cfg.max_db);
-      g.setLineDash([6, 4]); g.strokeStyle = COL.text; g.lineWidth = 1;
-      g.beginPath(); g.moveTo(0, ty); g.lineTo(w, ty); g.stroke(); g.setLineDash([]);
-      g.fillStyle = COL.text; g.font = '11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'bottom';
-      g.fillText('teto ' + num(cfg.max_db, 0) + ' dB', 4, ty - 2);
     }
   }
 }
@@ -1049,17 +1094,6 @@ function drawSpectrum(s) {
 }
 
 // ------------------------------------------------------------------ classificador
-const reactMap = () => Object.assign({}, REACT_DEFAULT, (cfg && cfg.react) || {});
-function renderReact() {
-  const react = reactMap();
-  for (const b of $$('#cls-list [data-react]')) {
-    const on = !!react[b.dataset.react];
-    b.classList.toggle('active', on);
-    b.setAttribute('aria-pressed', String(on));
-    b.textContent = on ? 'mascarar' : 'ignorar';
-    b.setAttribute('aria-label', (on ? 'Mascarar quando detectar ' : 'Ignorar ') + catLabel(b.dataset.react) + '. Clique para trocar.');
-  }
-}
 function buildClassifier() {
   $('#cls-list').innerHTML = CATS.map((c) => `
     <li class="list-group-item px-0 d-flex align-items-center gap-3">
@@ -1071,18 +1105,7 @@ function buildClassifier() {
         <div class="thr" style="left: 50%"></div>
       </div>
       <span class="small num text-end" style="width: 3rem" data-pct="${c.key}">—</span>
-      ${c.key === 'calmo' ? '<span style="width: 5.5rem"></span>' : `<button type="button" class="btn btn-seg btn-sm touch" style="width: 5.5rem" data-react="${c.key}"></button>`}
     </li>`).join('');
-  for (const b of $$('#cls-list [data-react]')) {
-    b.addEventListener('click', () => {
-      const react = reactMap();
-      react[b.dataset.react] = !react[b.dataset.react];
-      cfg.react = react;
-      renderReact();
-      saveNow();
-    });
-  }
-  renderReact();
 }
 const fmtTime = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 // "energia": valor do detector em dB; "yamnet": probabilidade 0..1
@@ -1136,14 +1159,6 @@ function renderClassifier(s) {
   nowEl.textContent = nowLabel;
   nowEl.className = 'fs-4 fw-semibold' + kindText(nowKey);
   $('#cls-now-sub').textContent = nowSub;
-  const act = $('#cls-action');
-  if (nowKey && nowKey !== 'calmo' && cfg) {
-    const on = reactMap()[nowKey];
-    const lvl = nowKey === 'latido' ? cfg.bark_level_db : nowKey === 'chuva' ? cfg.rain_level_db : null;
-    act.innerHTML = on
-      ? `<span class="text-success">Ação: mascarar com ruído ${esc(cfg.color)}${lvl != null ? ' a ' + num(lvl, 0) + ' dB' : ''}</span>`
-      : '<span class="text-body-secondary">Ação: ignorar</span>';
-  } else act.textContent = '';
 
   const evs = (s.events || []).slice(0, 8);
   $('#ev-list').innerHTML = evs.length ? evs.map((e) => `
@@ -1151,38 +1166,66 @@ function renderClassifier(s) {
       <span class="num text-body-secondary">${fmtTime(e.t_ms)}</span>
       <span class="tag${TRIGGER_TAG[e.kind] ? ' ' + TRIGGER_TAG[e.kind] : ''}">${esc(catLabel(e.kind))}</span>
       <span class="num">${esc(fmtScore(e))}</span>
-      <span class="text-body-secondary">${esc(e.source)}</span>
-      <span class="ms-auto ${e.action === 'mascarou' ? 'text-success' : 'text-body-secondary'}">${e.action === 'mascarou'
-        ? 'mascarou' + (e.level_db != null ? ' → ' + num(e.level_db, 0) + ' dB' : '') : 'ignorado'}</span>
+      <span class="ms-auto text-body-secondary">${esc(e.source)}</span>
     </li>`).join('') : '<li class="list-group-item px-0 text-body-secondary">Nenhuma detecção ainda.</li>';
 }
 
 // ------------------------------------------------------------------ status
+const ANC_STATE = {
+  desligado:      { text: 'desligado',      cls: 'text-body-secondary', tag: '' },
+  sem_calibracao: { text: 'sem calibração', cls: '',                    tag: '' },
+  calibrando:     { text: 'calibrando',     cls: '',                    tag: '' },
+  medindo:        { text: 'medindo ruído',  cls: '',                    tag: '' },
+  cancelando:     { text: 'cancelando',     cls: 'text-success',        tag: 'tag-ok' },
+};
 let lastClipsSaved = null, wasCalibrating = false;
 function renderStatus(s) {
-  const muted = s.gain_db <= MUTE;
-  let state, stateCls;
-  if (s.calibrating) { state = 'calibrando'; stateCls = ''; }
-  else if (cfg && !cfg.enabled) { state = 'desligado'; stateCls = 'text-body-secondary'; }
-  else if (!muted) { state = 'mascarando'; stateCls = 'text-success'; }
-  else { state = 'em espera'; stateCls = 'text-body-secondary'; }
-  const st = $('#lcd-state');
-  st.textContent = state; st.className = stateCls;
-  const gain = $('#lcd-gain');
-  gain.textContent = muted ? 'mudo' : num(s.gain_db, 1) + ' dB';
-  gain.className = 'lcd-main num text-nowrap ' + (muted ? 'text-body-secondary' : 'text-success');
-  $('#lcd-sub').textContent = `alvo ${s.target_db <= MUTE ? 'mudo' : num(s.target_db, 0)} · ${cfg ? cfg.color : ''}`
-    + (s.sample_rate ? ` · ${num(s.sample_rate / 1000, 1)} kHz` : '');
+  const a = s.anc || {};
+  const st = ANC_STATE[a.state] || { text: a.state || '—', cls: '', tag: '' };
+  const busy = a.state === 'calibrando' || a.state === 'medindo';
+  const prog = busy && a.progress != null ? ` ${Math.round(clamp(a.progress, 0, 1) * 100)}%` : '';
+  const stEl = $('#lcd-state');
+  stEl.textContent = st.text + prog; stEl.className = st.cls;
+  const tag = $('#anc-state-tag');
+  tag.textContent = st.text + prog; tag.className = 'tag ' + st.tag;
+
+  const cancelling = a.state === 'cancelando';
+  const att = cancelling ? a.attenuation_db : null;
+  const attCls = 'num text-nowrap ' + (att == null ? 'text-body-secondary' : att > 0 ? 'text-success' : '');
+  const lcd = $('#lcd-att');
+  lcd.textContent = attText(att);
+  lcd.className = 'lcd-main ' + attCls;
+  const big = $('#att-big');
+  big.textContent = attText(att);
+  big.className = 'att-main ' + attCls;
+  $('#att-big-sub').textContent = cancelling
+    ? (att == null ? 'medindo…' : 'no ruído captado pelo microfone')
+    : (busy ? st.text + prog : 'cancelamento ' + st.text);
+  $('#lcd-sub').textContent = (a.latency_ms != null ? `latência ${num(a.latency_ms, 1)} ms` : 'sem medida do caminho')
+    + (s.sample_rate ? ` · ${num(s.sample_rate / 1000, 0)} kHz` : '');
 
   $('#badge-bark').className = 'tag ' + (s.bark_active ? 'tag-latido' : 'tag-off');
   $('#badge-rain').className = 'tag ' + (s.rain_active ? 'tag-chuva' : 'tag-off');
   $('#badge-recclip').classList.toggle('d-none', !s.recording_clip);
 
-  $('#btn-cal').disabled = !!s.calibrating;
-  setAlert('al-cal', s.calibrating ? `<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-      <span>Calibrando: ${esc(s.calibrating)}. Não faça barulho perto do microfone.</span>` : null);
-  if (wasCalibrating && !s.calibrating) loadConfig();
-  wasCalibrating = !!s.calibrating;
+  // calibração
+  const calibrating = a.state === 'calibrando';
+  $('#btn-cal').disabled = calibrating;
+  const p = a.progress != null ? Math.round(clamp(a.progress, 0, 1) * 100) : null;
+  setAlert('al-cal', calibrating ? `<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+      <span class="flex-grow-1">Calibrando: tocando um chiado baixo para medir o caminho monitores→microfone. Não faça barulho perto do microfone.</span>
+      ${p != null ? `<div class="progress" style="width: 8rem; height: .5rem" role="progressbar" aria-label="Progresso da calibração" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><div class="progress-bar" style="width:${p}%"></div></div><span class="num small">${p}%</span>` : ''}` : null);
+  if (wasCalibrating && !calibrating) loadConfig();
+  wasCalibrating = calibrating;
+
+  $('#cal-warn').classList.toggle('d-none', !!a.calibrated || calibrating);
+  const cb = $('#cal-badge');
+  cb.className = 'tag' + (a.calibrated ? ' tag-ok' : '');
+  cb.textContent = a.calibrated ? 'calibrado' : calibrating ? 'calibrando' : 'sem calibração';
+
+  $('#dg-quality').textContent = a.calib_quality_db != null ? num(a.calib_quality_db, 1) + ' dB' : '—';
+  $('#dg-latency').textContent = a.latency_ms != null ? num(a.latency_ms, 1) + ' ms' : '—';
+  $('#dg-resets').textContent = a.resets != null ? (a.resets === 1 ? '1 vez' : `${a.resets} vezes`) : '—';
 
   setAlert('al-err', s.last_error ? `<i class="bi bi-exclamation-triangle" aria-hidden="true"></i><span>${esc(s.last_error)}</span>` : null);
 
@@ -1191,35 +1234,38 @@ function renderStatus(s) {
       ? `<i class="bi bi-mic" aria-hidden="true"></i> ${esc(s.input_device)} &nbsp;→&nbsp; <i class="bi bi-speaker" aria-hidden="true"></i> ${esc(s.output_device)}` : '';
   }
 
-  $('#tl-mic-sub').textContent = num(s.input_db, 0) + ' dB' + (s.recording_clip ? ' · gravando' : '');
+  const mic = a.mic_db ?? s.input_db;
+  const lvl = (v) => (v == null || v <= MUTE ? '-∞' : num(v, 0) + ' dB');
+  $('#tl-mic-sub').textContent = lvl(mic) + (s.recording_clip ? ' · gravando' : '');
+  $('#tl-out-sub').textContent = lvl(a.out_db) + (cfg && getK('anc.max_out_db') != null ? ` · máx. ${num(getK('anc.max_out_db'), 0)}` : '');
+  $('#tl-att-sub').textContent = cancelling ? attText(att) : st.text + prog;
   if (cfg) {
     $('#tl-bark-sub').textContent = `${s.bark_count} ${s.bark_count === 1 ? 'latido' : 'latidos'} · limiar ${num(cfg.bark_sensitivity_db, 0)} dB`;
-    $('#tl-rain-sub').textContent = s.rain_excess_db == null ? 'sem calibração' : `${db(s.rain_excess_db)} · limiar ${num(cfg.rain_threshold_db, 0)}`;
-    $('#tl-mask-sub').textContent = `ruído ${cfg.color}`;
+    $('#tl-rain-sub').textContent = s.rain_excess_db == null ? 'sem referência' : `${db(s.rain_excess_db)} · limiar ${num(cfg.rain_threshold_db, 0)}`;
   }
 
   $('#ind-bark-val').textContent = db(s.bark_score_db);
   $('#ind-bark').style.width = pct(s.bark_score_db, 0, 40) + '%';
   $('#ind-bark-pb').setAttribute('aria-valuenow', num(s.bark_score_db, 1));
   const rx = s.rain_excess_db;
-  $('#ind-rain-val').textContent = rx == null ? 'precisa calibrar' : db(rx);
+  $('#ind-rain-val').textContent = rx == null ? 'sem referência' : db(rx);
   $('#ind-rain').style.width = rx == null ? '0' : pct(rx, -5, 30) + '%';
   $('#ind-rain-pb').setAttribute('aria-valuenow', rx == null ? '-5' : num(rx, 1));
   if (cfg) {
     $('#ind-bark-thr').style.left = pct(cfg.bark_sensitivity_db, 0, 40) + '%';
     $('#ind-rain-thr').style.left = pct(cfg.rain_threshold_db, -5, 30) + '%';
     $('#ind-bark-sub').textContent = `acima do fundo · limiar ${num(cfg.bark_sensitivity_db, 0)} dB · ${s.bark_count} desde que abriu`;
-    $('#ind-rain-sub').textContent = rx == null ? 'sem calibração' : `acima do ambiente calmo · limiar ${num(cfg.rain_threshold_db, 0)} dB`;
+    $('#ind-rain-sub').textContent = rx == null ? 'ainda sem ambiente calmo de referência' : `acima do ambiente calmo · limiar ${num(cfg.rain_threshold_db, 0)} dB`;
   }
 
   const meter = (id, v) => {
-    const off = v <= MUTE;
+    const off = v == null || v <= MUTE;
     $(`#${id} .meter-mask`).style.height = (off ? 100 : 100 - pct(v, -70, 0)) + '%';
     $(`#${id}`).setAttribute('aria-valuenow', off ? '-70' : num(v, 1));
     $(`#${id}-val`).textContent = off ? '-∞' : num(v, 0);
   };
-  meter('m-in', s.input_db);
-  meter('m-out', s.gain_db);
+  meter('m-in', mic);
+  meter('m-out', a.out_db);
 
   if (lastClipsSaved !== null && s.clips_saved !== lastClipsSaved) loadClips();
   lastClipsSaved = s.clips_saved;
