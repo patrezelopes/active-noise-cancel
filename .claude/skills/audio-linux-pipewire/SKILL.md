@@ -1,6 +1,6 @@
 ---
 name: audio-linux-pipewire
-description: Como o mascarador fala com o áudio no Linux (cpal + ALSA + PipeWire) e como testar sem incomodar o usuário. Use ao mexer em src/audio.rs ou src/devices.rs, ao escolher microfone/saída, ao depurar "o microfone não capta nada", ou antes de rodar o programa para testar.
+description: Como o programa fala com o áudio no Linux (cpal + ALSA + PipeWire) e como testar sem incomodar o usuário. Use ao mexer em src/audio.rs ou src/devices.rs, ao escolher microfone/saída, ao depurar "o microfone não capta nada", ou antes de rodar o programa para testar.
 ---
 
 # Áudio no Linux com cpal + PipeWire
@@ -27,9 +27,10 @@ description: Como o mascarador fala com o áudio no Linux (cpal + ALSA + PipeWir
 
 ## Testar sem incomodar
 - O usuário tem uma instância rodando na porta 8080: não mate. Teste em outra porta com config e dados
-  temporários e o mascaramento desligado:
+  temporários e o cancelamento desligado:
   `echo '{"enabled": false}' > $T/config.json; ./target/release/mascarador --port 18080 --config $T/config.json --data-dir $T/data & PID=$!`
-- **Nunca rode a calibração** nem deixe o mascaramento ligado em teste: toca ruído alto nos monitores.
+- **Nunca rode a calibração** nem ligue o cancelamento em teste: tocam som nos alto-falantes do usuário.
+- Os streams abrem a 16 kHz (`audio::RATE`); o PipeWire reamostra. `audio_underruns` no status deve ficar em 0.
 - Encerre por `kill $PID`. **Não use `pkill -f mascarador`** dentro de um comando que contenha essa string:
   ele mata o próprio shell do comando (aconteceu).
 - O `cpal` imprime ruído de ALSA/JACK no stderr ao enumerar dispositivos; filtre com

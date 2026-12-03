@@ -1,15 +1,10 @@
-# smart-noise-masker (Mascarador)
+# Cancelador de ruído com fase oposta (Mascarador)
 
-Mascaramento adaptativo de ruído externo (chuva, latidos) para um quarto, em Rust.
-O programa escuta o microfone, detecta os eventos e toca ruído rosa/marrom/branco
-pelos monitores, subindo o volume quando precisa e descendo devagar quando o
-ambiente acalma. A configuração é feita por um painel web local.
-
-> Por que mascarar e não cancelar? Chuva e latido são imprevisíveis e o
-> cancelamento ativo só funciona numa bolha de poucos centímetros em volta do
-> microfone. Mascarar funciona no quarto inteiro e não depende de latência.
-> O estudo de cancelamento ativo (FxLMS) que levou a essa conclusão está em
-> [`estudos/anc/`](estudos/anc/).
+Cancelamento ativo de ruído em Rust: o programa escuta o microfone e emite pelos
+alto-falantes o **anti-ruído**, o som captado em fase oposta, gerado por um filtro
+adaptativo (FxLMS de realimentação) que aprende continuamente. Não toca ruído
+branco, rosa ou marrom. Um painel web local mostra quanto está sendo cancelado,
+o espectro e o que está soando (latido, chuva, voz…), reconhecido pelo YAMNet.
 
 **Requisitos:** Linux com PipeWire ou PulseAudio (`pactl` para trocar
 dispositivos), Rust estável, um microfone e alto-falantes.
@@ -18,34 +13,44 @@ dispositivos), Rust estável, um microfone e alto-falantes.
 
 ```bash
 cargo build --release
-./target/release/mascarador --list-devices                 # ver dispositivos
 ./target/release/mascarador          # usa o microfone e a saída padrão do sistema
 # abra http://127.0.0.1:8080
 ```
 
-1. Ajuste o volume físico dos monitores num nível confortável.
-2. No painel, clique **Calibrar agora** num momento calmo (~12 s; toca ruído no
-   volume máximo configurado).
-3. Ajuste sensibilidade e volumes observando os medidores.
+1. **Posicione o microfone onde fica a sua cabeça.** O cancelamento acontece numa
+   região pequena em volta do microfone.
+2. Deixe os alto-falantes num volume médio e clique em **Calibrar**. Durante
+   ~8 s o programa toca um chiado baixo para medir o caminho alto-falante → microfone,
+   incluindo a latência do sistema de áudio. Refaça se mover o microfone ou os
+   alto-falantes, mudar o volume físico ou trocar de dispositivo, e sempre que
+   reiniciar o programa.
+3. Ligue o **Cancelamento**. O programa mede o ruído por 2 s em silêncio e começa
+   a cancelar; o painel mostra a atenuação em dB em relação a essa medição.
 
-Microfone e saída podem ser trocados no painel (`input_device`/`output_device`
-na config; `null` = padrão do sistema). A troca usa o `pactl` para mover os
-streams do programa no PipeWire/PulseAudio, sem reabri-los, e apaga a
-calibração: calibre de novo depois de trocar. `react` escolhe quais sons sobem o
-volume (o detector por energia usa `latido` e `chuva`).
+Microfone e saída podem ser trocados no painel (o `pactl` move os streams no
+PipeWire sem reabri-los). O painel só escuta em `127.0.0.1`. Configuração em
+`~/.config/mascarador/config.json`.
 
-O painel só escuta em `127.0.0.1`. Configuração em `~/.config/mascarador/config.json`.
+### O que esperar
+
+O cancelamento com fase oposta funciona melhor em ruído **grave e repetitivo**
+(zumbido, ventoinha, motor, compressor), porque o filtro consegue prever a onda
+apesar da latência do computador. Sons imprevisíveis e agudos (latidos, chuva)
+são cancelados pouco ou nada, e longe do microfone o anti-ruído pode somar com o
+ruído em vez de subtrair. A atenuação no painel é medida no microfone: use-a para
+avaliar o resultado no seu ambiente. Saídas com muita latência (HDMI, Bluetooth)
+pioram o resultado; prefira uma saída analógica ou USB.
 
 ### Rodar sempre em segundo plano (systemd do usuário)
 
 ```ini
 # ~/.config/systemd/user/mascarador.service
 [Unit]
-Description=Mascarador de ruído
+Description=Cancelador de ruído
 After=pipewire.service
 
 [Service]
-ExecStart=/caminho/para/smart-noise-masker/target/release/mascarador
+ExecStart=/caminho/para/o/repositorio/target/release/mascarador
 Restart=on-failure
 
 [Install]
@@ -58,50 +63,56 @@ systemctl --user enable --now mascarador
 
 ## Como funciona
 
-- **Espectro:** FFT de 1024 pontos (Hann, salto 512) no microfone.
-- **Latido:** energia em 400 Hz–4 kHz subindo `bark_sensitivity_db` acima de um
-  fundo que se adapta. O volume fica alto por `bark_hold_s` após o último latido.
-- **Chuva:** média lenta (4 s) da energia em 2–8 kHz comparada com o ambiente
-  calmo medido na calibração.
-- **Classificador (YAMNet):** o áudio é reamostrado para 16 kHz e, a cada
-  0,48 s, o último 0,96 s passa pelo YAMNet (521 classes do AudioSet, via
-  `tract-onnx`, ~4 ms por inferência). O painel recebe os scores das categorias
-  latido, chuva, voz, porta, trânsito e calmo em `classifier` do
-  `/api/status`. O modelo fica em `models/yamnet/` (ou `--model-dir`, ou
-  `~/.local/share/mascarador/models/yamnet`); sem ele o programa funciona sem
-  classificador.
-- **Realimentação:** o microfone também ouve o mascaramento. A calibração mede
-  quanto de cada cor de ruído volta para o microfone, e esse valor é subtraído
-  antes da detecção. Sem isso o programa subiria o volume sozinho.
+- **Áudio:** microfone e saída a 16 kHz. O callback de entrada copia o microfone
+  para dois ring buffers (cancelador e análise). Todo o cancelamento roda no
+  callback de saída, com um atraso fixo de 512 amostras entre microfone e
+  cancelador, para a latência ficar constante dentro da sessão.
+- **Cancelador (`src/anc.rs`):** FxLMS de realimentação com controle por modelo
+  interno, um único microfone:
+  - o microfone mede `e = d + s*y` (ruído + anti-ruído que chegou);
+  - o ruído é reconstruído como `d̂ = e − ŝ*y`;
+  - o anti-ruído é `y = w*d̂`;
+  - `w` se adapta por NLMS com a referência filtrada por `ŝ`.
 
-## Dados para treino (fase 2)
+  `ŝ` (2048 coeficientes, 128 ms) é medido na calibração. Se o filtro divergir,
+  ele é zerado e o passo de adaptação cai pela metade (`resets` no painel). A
+  saída é limitada em `anc.max_out_db`.
+- **Detecção (informativa):** latido por energia em 400 Hz–4 kHz acima de um
+  fundo adaptativo; chuva por média lenta em 2–8 kHz acima de um fundo lento.
+- **Classificador (YAMNet):** a cada 0,48 s, o último 0,96 s passa pelo YAMNet
+  (521 classes do AudioSet, via `tract-onnx`, ~4 ms por inferência). O painel
+  mostra latido, chuva, voz, porta, trânsito e calmo.
+- **Estudo e simulador:** `estudos/anc/` tem a versão original do algoritmo com
+  um simulador (`cargo run --release -- sim`); `src/anc.rs` tem um teste que
+  simula zumbido com 40 ms de latência e exige atenuação.
 
-Em `~/.local/share/mascarador/clips/`, um par por amostra:
+## Dados para treino
 
-- `<id>.wav`: mono, 16 bits, taxa nativa do microfone.
+Amostras curtas são gravadas quando há latido ou chuva, e de vez em quando um
+trecho calmo, em `~/.local/share/mascarador/clips/`, um par por amostra:
+
+- `<id>.wav`: mono, 16 bits.
 - `<id>.json`:
 
 | campo | significado |
 |---|---|
 | `triggers` | o que disparou: `latido`, `chuva`, `fundo`, `manual` |
-| `suggested` | rótulo sugerido pelo detector simples (ou pelo YAMNet, se o detector não sugerir) |
+| `suggested` | rótulo sugerido pelo detector ou pelo YAMNet |
 | `label` | rótulo confirmado no painel: `latido`, `chuva`, `normal`, `voz`, `outro` ou `null` |
-| `gain_db[]` | volume do mascaramento tocando durante a gravação (a cada `timeline_step_s`) |
+| `gain_db[]` | nível do anti-ruído tocando durante a gravação (nas amostras antigas, do mascaramento) |
 | `bark_score_db[]`, `rain_excess_db[]` | saída do detector na mesma linha do tempo |
-| `masking_color` | cor do ruído tocando |
 | `yamnet` | top 5 classes do AudioSet com o maior score visto durante a amostra |
 
-O áudio contém o mascaramento que estava tocando. Use `gain_db` para descartar
-ou ponderar trechos com mascaramento alto, ou para gerar dados aumentados.
-As amostras **sem rótulo** mais antigas são apagadas ao passar de `max_storage_mb`;
-as rotuladas nunca são apagadas automaticamente.
+As amostras **sem rótulo** mais antigas são apagadas ao passar de
+`max_storage_mb`; as rotuladas nunca são apagadas automaticamente. Elas podem
+conter vozes da casa e ficam só no computador.
 
 ## Estrutura
 
-- `src/`: programa (áudio, análise, classificador, painel, amostras).
+- `src/`: programa (áudio, cancelador, análise, classificador, painel, amostras).
 - `web/`: painel (Bootstrap 5.3 e Bootstrap Icons embutidos em `web/vendor/`).
 - `models/yamnet/`: modelo YAMNet em ONNX.
-- `estudos/anc/`: estudo de cancelamento ativo de ruído (FxLMS), com simulador.
+- `estudos/anc/`: estudo original do cancelador, com simulador.
 - `.claude/`: skills, agents e regras usados no desenvolvimento com o Claude Code.
 
 ## Créditos e licenças de terceiros

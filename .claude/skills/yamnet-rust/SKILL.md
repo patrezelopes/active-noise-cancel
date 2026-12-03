@@ -1,6 +1,6 @@
 ---
 name: yamnet-rust
-description: Como o classificador de sons YAMNet roda em Rust no mascarador (modelo, frontend log-mel, categorias) e como evoluir para o modelo próprio. Use ao mexer em src/yamnet.rs, src/classifier.rs, models/yamnet, nas categorias de som ou ao começar o treino do modelo da fase 2.
+description: Como o classificador de sons YAMNet roda em Rust no programa (modelo, frontend log-mel, categorias) e como evoluir para o modelo próprio. Use ao mexer em src/yamnet.rs, src/classifier.rs, models/yamnet, nas categorias de som ou ao começar o treino do modelo da fase 2.
 ---
 
 # YAMNet em Rust
@@ -20,7 +20,7 @@ quadros (0,96 s) a cada 48 (0,48 s). O microfone é 44,1/48 kHz: reamostrar para
 ~7,6 kHz + interpolação linear basta para classificar).
 Validação de sanidade: seno de 1 kHz → "Sine wave"; ruído branco → "White noise"; silêncio → "Silence".
 
-## Categorias do mascarador (score = máximo das classes do grupo)
+## Categorias do programa (score = máximo das classes do grupo)
 latido (Dog, Bark, Yip, Howl, Bow-wow, Growling, Whimper (dog)) · chuva (Rain, Raindrop, Rain on surface,
 Thunderstorm) · voz (Speech, Conversation, Shout, Laughter, …) · porta (Door, Slam, Knock, Bang, …) ·
 transito (Vehicle, Car, Traffic noise, roadway noise, …) · calmo (Silence). Atenção: vários nomes do
@@ -28,7 +28,8 @@ AudioSet têm vírgula interna ("Traffic noise, roadway noise").
 
 ## Regras
 - Inferência numa thread própria, nunca no callback de áudio nem bloqueando a análise.
-- Ao mascarar, o mic ouve o ruído rosa/marrom e o YAMNet vai marcar "Pink noise"/"White noise": ignore
+- Durante a calibração do cancelador o mic ouve ruído branco e o YAMNet marca "White noise"/"Static":
+  a análise ignora tudo enquanto `AncControl.busy`. Ruído branco forte também vira "Waterfall"/"Water":
   essas classes nas decisões.
 - Latência de decisão ~0,5–1 s: o detector por energia dispara na hora e o YAMNet CONFIRMA ou VETA
   (ex.: voz marcada como "ignorar" → libera o volume antes do fim do "manter").
@@ -37,4 +38,4 @@ AudioSet têm vírgula interna ("Traffic noise, roadway noise").
 Use o YAMNet como extrator: os embeddings de 1024 dims (penúltima camada) de cada patch + os rótulos
 confirmados no painel → um classificador pequeno (logística/MLP) treinado localmente. Precisa de
 ~300 amostras rotuladas, com negativos ("normal", "voz", "outro"). Descarte ou pondere trechos com
-`gain_db` alto (o mascaramento está no áudio).
+`gain_db` alto (o anti-ruído, ou o mascaramento nas amostras antigas, está no áudio).
