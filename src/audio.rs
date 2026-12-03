@@ -1,27 +1,35 @@
-//! Captura do microfone e saída do ruído de mascaramento (cpal).
+//! E/S de áudio em tempo real (cpal): microfone → cancelador → alto-falantes.
 //!
-//! O callback de entrada só copia o canal 0 para um ring buffer lido pelo thread
-//! de análise. O callback de saída só gera ruído com o ganho publicado pela análise.
+//! Os dois streams abrem na MESMA taxa (`RATE`; o PipeWire reamostra se precisar).
+//! O callback de entrada copia o canal 0 para dois ring buffers: um para a thread
+//! de análise e outro para o cancelador. Todo o cancelamento roda no callback de
+//! saída, que consome o microfone com um atraso fixo (o pré-buffer); assim a
+//! latência mic→alto-falante fica constante e faz parte do caminho medido na calibração.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use anyhow::{anyhow, bail, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{Device, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
-use ringbuf::traits::{Producer, Split};
+use cpal::{Device, FromSample, SampleFormat, SampleRate, SizedSample, Stream, StreamConfig};
+use ringbuf::traits::{Consumer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
 
-use crate::config::NoiseColor;
-use crate::dsp::NoiseGen;
+use crate::anc::Anc;
 use crate::shared::Shared;
+
+/// Taxa de amostragem dos dois streams. 16 kHz basta: cancelamento só funciona
+/// em graves, e o YAMNet trabalha a 16 kHz.
+pub const RATE: u32 = 16_000;
+/// Folga entre o microfone e o cancelador (amostras), contra underruns.
+const PREFILL: usize = 512;
 
 pub struct Streams {
     _input: Stream,
     _output: Stream,
     pub input_name: String,
     pub output_name: String,
-    pub in_rate: u32,
+    pub rate: u32,
 }
 
 pub fn list_devices() -> Result<()> {
@@ -47,7 +55,8 @@ fn pick(devs: impl Iterator<Item = Device>, wanted: &str) -> Option<Device> {
         .find(|d| d.name().map(|n| n.to_lowercase().contains(&w)).unwrap_or(false))
 }
 
-pub fn start(shared: &Arc<Shared>, input: Option<&str>, output: Option<&str>) -> Result<(Streams, HeapCons<f32>)> {
+/// Abre os streams e devolve o consumidor do microfone para a thread de análise.
+pub fn start(shared: &Arc<Shared>, input: Option<&str>, output: Option<&str>, anc: Anc) -> Result<(Streams, HeapCons<f32>)> {
     let host = cpal::default_host();
     let in_dev = match input {
         Some(n) => pick(host.input_devices()?, n).ok_or_else(|| anyhow!("microfone '{n}' não encontrado"))?,
@@ -60,26 +69,30 @@ pub fn start(shared: &Arc<Shared>, input: Option<&str>, output: Option<&str>) ->
 
     let in_def = in_dev.default_input_config()?;
     let out_def = out_dev.default_output_config()?;
-    let in_rate = in_def.sample_rate().0;
-    let in_cfg: StreamConfig = in_def.config();
-    let out_cfg: StreamConfig = out_def.config();
+    let in_cfg = StreamConfig { channels: in_def.channels(), sample_rate: SampleRate(RATE), buffer_size: cpal::BufferSize::Default };
+    let out_cfg = StreamConfig { channels: out_def.channels(), sample_rate: SampleRate(RATE), buffer_size: cpal::BufferSize::Default };
 
-    // 10 s de folga: a análise nunca deveria atrasar tanto.
-    let (prod, cons) = HeapRb::<f32>::new(in_rate as usize * 10).split();
+    // análise: 10 s de folga; cancelador: 1 s, com o pré-buffer de atraso fixo
+    let (an_prod, an_cons) = HeapRb::<f32>::new(RATE as usize * 10).split();
+    let (mut anc_prod, anc_cons) = HeapRb::<f32>::new(RATE as usize).split();
+    for _ in 0..PREFILL {
+        let _ = anc_prod.try_push(0.0);
+    }
 
     let input_stream = match in_def.sample_format() {
-        SampleFormat::F32 => build_input::<f32>(&in_dev, &in_cfg, prod)?,
-        SampleFormat::I16 => build_input::<i16>(&in_dev, &in_cfg, prod)?,
-        SampleFormat::I32 => build_input::<i32>(&in_dev, &in_cfg, prod)?,
-        SampleFormat::U16 => build_input::<u16>(&in_dev, &in_cfg, prod)?,
+        SampleFormat::F32 => build_input::<f32>(&in_dev, &in_cfg, an_prod, anc_prod)?,
+        SampleFormat::I16 => build_input::<i16>(&in_dev, &in_cfg, an_prod, anc_prod)?,
+        SampleFormat::I32 => build_input::<i32>(&in_dev, &in_cfg, an_prod, anc_prod)?,
+        SampleFormat::U16 => build_input::<u16>(&in_dev, &in_cfg, an_prod, anc_prod)?,
         f => bail!("formato de entrada não suportado: {f:?}"),
     };
-    let sh = shared.clone();
+    let underruns = Arc::new(AtomicU64::new(0));
+    let (sh, un) = (shared.clone(), underruns.clone());
     let output_stream = match out_def.sample_format() {
-        SampleFormat::F32 => build_output::<f32>(&out_dev, &out_cfg, sh)?,
-        SampleFormat::I16 => build_output::<i16>(&out_dev, &out_cfg, sh)?,
-        SampleFormat::I32 => build_output::<i32>(&out_dev, &out_cfg, sh)?,
-        SampleFormat::U16 => build_output::<u16>(&out_dev, &out_cfg, sh)?,
+        SampleFormat::F32 => build_output::<f32>(&out_dev, &out_cfg, sh, anc, anc_cons, un)?,
+        SampleFormat::I16 => build_output::<i16>(&out_dev, &out_cfg, sh, anc, anc_cons, un)?,
+        SampleFormat::I32 => build_output::<i32>(&out_dev, &out_cfg, sh, anc, anc_cons, un)?,
+        SampleFormat::U16 => build_output::<u16>(&out_dev, &out_cfg, sh, anc, anc_cons, un)?,
         f => bail!("formato de saída não suportado: {f:?}"),
     };
     input_stream.play()?;
@@ -91,13 +104,13 @@ pub fn start(shared: &Arc<Shared>, input: Option<&str>, output: Option<&str>) ->
             _output: output_stream,
             input_name: in_dev.name().unwrap_or_default(),
             output_name: out_dev.name().unwrap_or_default(),
-            in_rate,
+            rate: RATE,
         },
-        cons,
+        an_cons,
     ))
 }
 
-fn build_input<T>(dev: &Device, cfg: &StreamConfig, mut prod: HeapProd<f32>) -> Result<Stream>
+fn build_input<T>(dev: &Device, cfg: &StreamConfig, mut an: HeapProd<f32>, mut anc: HeapProd<f32>) -> Result<Stream>
 where
     T: SizedSample,
     f32: FromSample<T>,
@@ -107,7 +120,9 @@ where
         cfg,
         move |data: &[T], _: &cpal::InputCallbackInfo| {
             for frame in data.chunks(ch) {
-                let _ = prod.try_push(frame[0].to_sample::<f32>());
+                let s = frame[0].to_sample::<f32>();
+                let _ = an.try_push(s);
+                let _ = anc.try_push(s);
             }
         },
         |e| eprintln!("erro no microfone: {e}"),
@@ -115,19 +130,35 @@ where
     )?)
 }
 
-fn build_output<T>(dev: &Device, cfg: &StreamConfig, shared: Arc<Shared>) -> Result<Stream>
+fn build_output<T>(
+    dev: &Device,
+    cfg: &StreamConfig,
+    shared: Arc<Shared>,
+    mut anc: Anc,
+    mut mic: HeapCons<f32>,
+    underruns: Arc<AtomicU64>,
+) -> Result<Stream>
 where
     T: SizedSample + FromSample<f32>,
 {
     let ch = cfg.channels as usize;
-    let mut gen = NoiseGen::new(0x9E37_79B9, cfg.sample_rate.0);
     Ok(dev.build_output_stream(
         cfg,
         move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
-            let gain = f32::from_bits(shared.gain_bits.load(Ordering::Relaxed));
-            let color = NoiseColor::from_index(shared.color.load(Ordering::Relaxed));
+            anc.update_controls(&shared.anc);
             for frame in data.chunks_mut(ch) {
-                frame.fill(T::from_sample(gen.next(color, gain)));
+                let m = mic.try_pop().unwrap_or_else(|| {
+                    underruns.fetch_add(1, Ordering::Relaxed);
+                    0.0
+                });
+                frame.fill(T::from_sample(anc.process(m)));
+            }
+            if let Some(st) = anc.take_status() {
+                shared.anc.out_db.store(st.out_db.to_bits(), Ordering::Relaxed);
+                if let Ok(mut g) = shared.status.try_lock() {
+                    g.anc = st;
+                    g.audio_underruns = underruns.load(Ordering::Relaxed);
+                }
             }
         },
         |e| eprintln!("erro na saída: {e}"),

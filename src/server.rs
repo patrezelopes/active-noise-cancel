@@ -96,13 +96,13 @@ async fn put_config(State(s): St, Json(mut new): Json<Config>) -> Json<Config> {
     let old = s.config();
     new.sanitize();
     let devices_changed = new.input_device != old.input_device || new.output_device != old.output_device;
-    // a calibração só muda pela calibração, exceto quando o par mic/saída muda:
-    // o acoplamento medido deixa de valer
-    new.calibration = if devices_changed { None } else { old.calibration };
+    s.anc.apply(&new.anc, new.enabled);
     s.save_config(new.clone());
     if devices_changed {
+        // o caminho monitores→microfone mudou: o modelo medido deixa de valer
+        s.anc.invalidate.store(true, std::sync::atomic::Ordering::Relaxed);
         s.status.lock().unwrap().last_error =
-            Some("dispositivo de áudio alterado: a calibração foi apagada, calibre de novo".into());
+            Some("dispositivo de áudio alterado: calibre o cancelador de novo".into());
         let sh = s.clone();
         let _ = tokio::task::spawn_blocking(move || devices::apply(&sh)).await;
     }
@@ -114,7 +114,7 @@ async fn get_devices() -> Json<DevicesReport> {
 }
 
 async fn calibrate(State(s): St) -> StatusCode {
-    s.send(Command::Calibrate);
+    s.anc.calibrate.store(true, std::sync::atomic::Ordering::Relaxed);
     StatusCode::ACCEPTED
 }
 

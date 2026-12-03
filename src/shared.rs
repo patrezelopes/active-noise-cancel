@@ -1,17 +1,16 @@
 //! Estado compartilhado entre o áudio, a análise e o servidor web.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, AtomicU8};
 use std::sync::mpsc::Sender;
 use std::sync::Mutex;
 
 use serde::Serialize;
 
+use crate::anc::{AncControl, AncStatus};
 use crate::classifier::ClassifierStatus;
 use crate::config::Config;
 
 pub enum Command {
-    Calibrate,
     RecordNow,
 }
 
@@ -29,9 +28,9 @@ pub struct Event {
     pub score: f32,
     /// "energia" ou "yamnet".
     pub source: String,
-    /// "mascarou" ou "ignorado".
+    /// Sempre "detectado" (a detecção é informativa; o cancelador não depende dela).
     pub action: String,
-    /// Volume alvo aplicado (dBFS); None se ignorado.
+    /// Mantido por compatibilidade com o painel; sempre None.
     pub level_db: Option<f32>,
 }
 
@@ -48,10 +47,6 @@ pub struct Status {
     pub bark_count: u32,
     pub rain_excess_db: Option<f32>,
     pub rain_active: bool,
-    pub target_db: f32,
-    pub gain_db: f32,
-    pub calibrating: Option<String>,
-    pub calibrated: bool,
     pub recording_clip: bool,
     pub clips_saved: u32,
     pub last_error: Option<String>,
@@ -59,6 +54,10 @@ pub struct Status {
     pub events: Vec<Event>,
     /// Última inferência do YAMNet (`null` antes da primeira).
     pub classifier: Option<ClassifierStatus>,
+    /// Estado do cancelador (fase oposta).
+    pub anc: AncStatus,
+    /// Vezes em que o cancelador ficou sem amostra do microfone (quebra o alinhamento; recalibre se crescer).
+    pub audio_underruns: u64,
 }
 
 pub struct Shared {
@@ -66,10 +65,8 @@ pub struct Shared {
     pub config_path: PathBuf,
     pub clips_dir: PathBuf,
     pub status: Mutex<Status>,
-    /// Ganho linear atual do mascaramento (bits de f32), lido pelo callback de saída.
-    pub gain_bits: AtomicU32,
-    /// Cor do ruído atual (índice de `NoiseColor`).
-    pub color: AtomicU8,
+    /// Controles do cancelador, lidos sem locks pelo callback de saída.
+    pub anc: AncControl,
     pub cmd_tx: Mutex<Sender<Command>>,
 }
 
@@ -110,8 +107,7 @@ mod tests {
             config_path: PathBuf::new(),
             clips_dir: PathBuf::new(),
             status: Mutex::new(Status::default()),
-            gain_bits: AtomicU32::new(0),
-            color: AtomicU8::new(1),
+            anc: AncControl::new(&Default::default(), false),
             cmd_tx: Mutex::new(tx),
         };
         for i in 0..25 {
@@ -120,8 +116,8 @@ mod tests {
                 kind: "latido".into(),
                 score: 15.0,
                 source: "energia".into(),
-                action: "mascarou".into(),
-                level_db: Some(-30.0),
+                action: "detectado".into(),
+                level_db: None,
             });
         }
         let ev = s.status.lock().unwrap().events.clone();

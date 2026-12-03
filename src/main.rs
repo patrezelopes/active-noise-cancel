@@ -1,4 +1,5 @@
 mod analysis;
+mod anc;
 mod audio;
 mod classifier;
 mod clips;
@@ -10,12 +11,12 @@ mod shared;
 mod yamnet;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, AtomicU8};
 use std::sync::{mpsc, Arc, Mutex};
 
 use anyhow::Result;
 use clap::Parser;
 
+use crate::anc::{Anc, AncControl};
 use crate::config::Config;
 use crate::shared::{Shared, Status};
 
@@ -57,6 +58,7 @@ fn main() -> Result<()> {
     std::fs::create_dir_all(&clips_dir)?;
     let cfg = Config::load(&config_path);
     cfg.save(&config_path)?;
+    let (cfg_anc, cfg_enabled) = (cfg.anc.clone(), cfg.enabled);
 
     let (cmd_tx, cmd_rx) = mpsc::channel();
     let shared = Arc::new(Shared {
@@ -64,12 +66,12 @@ fn main() -> Result<()> {
         config_path: config_path.clone(),
         clips_dir: clips_dir.clone(),
         status: Mutex::new(Status::default()),
-        gain_bits: AtomicU32::new(0f32.to_bits()),
-        color: AtomicU8::new(1),
+        anc: AncControl::new(&cfg_anc, cfg_enabled),
         cmd_tx: Mutex::new(cmd_tx),
     });
 
-    let (streams, cons) = audio::start(&shared, cli.input.as_deref(), cli.output.as_deref())?;
+    let anc = Anc::new(audio::RATE, &cfg_anc);
+    let (streams, cons) = audio::start(&shared, cli.input.as_deref(), cli.output.as_deref(), anc)?;
     {
         let mut st = shared.status.lock().unwrap();
         st.input_device = streams.input_name.clone();
@@ -77,8 +79,8 @@ fn main() -> Result<()> {
     }
     let (clip_tx, clip_rx) = mpsc::channel();
     clips::spawn_writer(shared.clone(), clip_rx);
-    let yam = classifier::spawn(shared.clone(), cli.model_dir.clone(), streams.in_rate);
-    analysis::spawn(shared.clone(), cons, streams.in_rate, cmd_rx, clip_tx, yam);
+    let yam = classifier::spawn(shared.clone(), cli.model_dir.clone(), streams.rate);
+    analysis::spawn(shared.clone(), cons, streams.rate, cmd_rx, clip_tx, yam);
     devices::spawn_initial_apply(shared.clone());
 
     println!("Microfone: {}", streams.input_name);

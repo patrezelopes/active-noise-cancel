@@ -32,10 +32,12 @@ pub struct ClipMeta {
     pub label: Option<String>,
     pub bark_peak_db: f32,
     pub rain_excess_peak_db: Option<f32>,
-    pub masking_color: String,
+    /// Só em amostras antigas (da época do mascaramento).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub masking_color: Option<String>,
     /// Passo da linha do tempo abaixo (s).
     pub timeline_step_s: f32,
-    /// Volume do mascaramento tocando no momento (dBFS).
+    /// Nível do anti-ruído tocando no momento (dBFS); nas amostras antigas, do mascaramento.
     pub gain_db: Vec<f32>,
     pub bark_score_db: Vec<f32>,
     pub rain_excess_db: Vec<Option<f32>>,

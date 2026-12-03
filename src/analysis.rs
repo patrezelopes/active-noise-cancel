@@ -1,5 +1,6 @@
-//! Análise do microfone: espectro, detector de latido/chuva, controle do volume
-//! do mascaramento, calibração e disparo das gravações de amostras.
+//! Análise do microfone (informativa): espectro, detector de latido/chuva,
+//! classificador YAMNet, registro de eventos e gravação de amostras para treino.
+//! O cancelamento em si roda no callback de saída (`anc.rs`) e não depende daqui.
 
 use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
@@ -14,19 +15,29 @@ use rustfft::{Fft, FftPlanner};
 
 use crate::classifier::{self, Block, ScoreRecord};
 use crate::clips::{ClipJob, ClipMeta};
-use crate::config::{Calibration, Config, NoiseColor};
-use crate::dsp::{db_to_lin, db_to_pow, power_db};
+use crate::config::Config;
+use crate::dsp::power_db;
 use crate::shared::{Command, Event, Shared};
 use crate::yamnet::Resampler;
 
 const N: usize = 1024;
 const HOP: usize = 512;
 const N_BANDS: usize = 24;
-const OFF_DB: f32 = -120.0;
 /// Segundos de áudio mantidos em memória para recortar amostras.
 const HISTORY_S: usize = 30;
 const BARK_HZ: (f32, f32) = (400.0, 4000.0);
 const RAIN_HZ: (f32, f32) = (2000.0, 8000.0);
+/// Por quanto tempo uma série de latidos fica "ativa" depois do último (s).
+const BARK_HOLD_S: f32 = 8.0;
+
+/// Categorias do classificador, na ordem de `classifier::CATEGORIES`.
+const YAM_KEYS: [&str; 6] = ["latido", "chuva", "voz", "porta", "transito", "calmo"];
+/// Score a partir do qual o YAMNet considera o som presente.
+const YAM_ON: f32 = 0.5;
+/// Inferências mais velhas que isto (s) não geram eventos.
+const YAM_FRESH_S: f32 = 2.0;
+/// Uma categoria do YAMNet conta como o mesmo evento enquanto reaparecer dentro disto (s).
+const YAM_HOLD_S: f32 = 8.0;
 
 pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -35,6 +46,7 @@ pub fn now_ms() -> u64 {
 #[derive(Clone, Copy)]
 struct FrameInfo {
     at: u64,
+    /// Nível do anti-ruído tocando (dBFS).
     gain_db: f32,
     bark_score: f32,
     rain_excess: Option<f32>,
@@ -45,56 +57,6 @@ struct PendingClip {
     end: u64,
     hard_end: u64,
     triggers: Vec<String>,
-}
-
-/// Etapas da calibração: 0 = silêncio (ambiente), 1..=3 = cada cor de ruído.
-struct CalibRun {
-    step: usize,
-    frames: u32,
-    acc: [f64; 2],
-    n: u32,
-    ambient: [f32; 2],
-    coupling: [[f32; 2]; 3],
-}
-
-const CAL_SETTLE_S: f32 = 0.7;
-const CAL_STEP_S: f32 = 3.0;
-
-/// Categorias do classificador, na ordem de `classifier::CATEGORIES`.
-const YAM_KEYS: [&str; 6] = ["latido", "chuva", "voz", "porta", "transito", "calmo"];
-/// Score a partir do qual o YAMNet considera o som presente.
-const YAM_ON: f32 = 0.5;
-/// Para vetar um latido do detector por energia, o YAMNet precisa achar latido abaixo disto.
-const YAM_VETO_MAX: f32 = 0.3;
-/// Inferências mais velhas que isto (s) não decidem nada.
-const YAM_FRESH_S: f32 = 2.0;
-
-fn react_of(r: &crate::config::React, key: &str) -> bool {
-    match key {
-        "latido" => r.latido,
-        "chuva" => r.chuva,
-        "voz" => r.voz,
-        "porta" => r.porta,
-        "transito" => r.transito,
-        "calmo" => r.calmo,
-        _ => false,
-    }
-}
-
-/// Volume do mascaramento para um som reconhecido pelo YAMNet (None = não mascara).
-fn yam_level(cfg: &Config, key: &str, rain_excess: Option<f32>) -> Option<f32> {
-    match key {
-        "latido" | "porta" | "voz" => Some(cfg.bark_level_db),
-        "chuva" => Some(rain_level(cfg, rain_excess.unwrap_or(cfg.rain_threshold_db))),
-        "transito" => Some(cfg.rain_level_db.min(cfg.max_db)),
-        _ => None,
-    }
-}
-
-/// Volume do mascaramento para a chuva `excess` dB acima do ambiente calibrado.
-fn rain_level(cfg: &Config, excess: f32) -> f32 {
-    let x = excess - cfg.rain_threshold_db;
-    (cfg.rain_level_db + x.max(0.0) * cfg.rain_follow).min(cfg.max_db)
 }
 
 /// Ligação com a thread do classificador: reamostra para 16 kHz, envia blocos
@@ -179,7 +141,6 @@ struct Analyzer {
     hist: Vec<f32>,
     n_total: u64,
     frames: VecDeque<FrameInfo>,
-    gain_recent: VecDeque<f32>,
 
     t: f32,
     bark_fast: f32,
@@ -188,22 +149,13 @@ struct Analyzer {
     bark_active: bool,
     bark_count: u32,
     rain_slow: Option<f32>,
+    /// Fundo lento da faixa da chuva (desce rápido, sobe em ~10 min).
+    rain_floor: Option<f32>,
     rain_active: bool,
-    cur_db: f32,
-    target_db: f32,
 
-    /// YAMNet: até quando cada categoria (ordem de `YAM_KEYS`) segue ativa.
     yam_until: [f32; 6],
-    yam_active: [bool; 6],
-    /// Fim (em amostras) da última inferência já usada nas decisões.
     last_yam_end: u64,
-    /// Início (em amostras) da série de latidos atual do detector por energia.
-    bark_series_start: u64,
-    bark_vetoed: bool,
-    /// Depois de um veto, o detector por energia fica quieto um pouco (evita re-disparar com a mesma voz).
-    bark_suppress_until: f32,
 
-    calib: Option<CalibRun>,
     pending: Option<PendingClip>,
     last_background: f32,
     last_rain_clip: f32,
@@ -247,7 +199,6 @@ impl Analyzer {
             hist: vec![0.0; rate as usize * HISTORY_S],
             n_total: 0,
             frames: VecDeque::new(),
-            gain_recent: VecDeque::new(),
             t: 0.0,
             bark_fast: -100.0,
             bark_floor: -100.0,
@@ -255,16 +206,10 @@ impl Analyzer {
             bark_active: false,
             bark_count: 0,
             rain_slow: None,
+            rain_floor: None,
             rain_active: false,
-            cur_db: OFF_DB,
-            target_db: OFF_DB,
             yam_until: [0.0; 6],
-            yam_active: [false; 6],
             last_yam_end: 0,
-            bark_series_start: 0,
-            bark_vetoed: false,
-            bark_suppress_until: 0.0,
-            calib: None,
             pending: None,
             last_background: 0.0,
             last_rain_clip: -1e9,
@@ -281,7 +226,6 @@ impl Analyzer {
         loop {
             while let Ok(cmd) = cmd_rx.try_recv() {
                 match cmd {
-                    Command::Calibrate => self.start_calibration(),
                     Command::RecordNow => self.immediate_clip("manual", 10.0),
                 }
             }
@@ -310,86 +254,60 @@ impl Analyzer {
     fn process_frame(&mut self) {
         self.t += self.dt;
         let cfg = self.shared.config();
+        // durante a calibração do cancelador o microfone ouve o chiado de teste:
+        // nada de detecção nem gravação
+        let busy = self.shared.anc.busy.load(Ordering::Relaxed);
 
         // --- espectro ---
         for (i, c) in self.buf.iter_mut().enumerate() {
             *c = Complex::new(self.frame[i] * self.window[i], 0.0);
         }
         self.fft.process_with_scratch(&mut self.buf, &mut self.scratch);
-        let p = |k: usize, buf: &[Complex<f32>]| buf[k].norm_sqr();
         let norm = self.norm;
-        let sum = |(a, z): (usize, usize), buf: &[Complex<f32>]| (a..z).map(|k| p(k, buf)).sum::<f32>() * norm;
+        let sum = |(a, z): (usize, usize), buf: &[Complex<f32>]| (a..z).map(|k| buf[k].norm_sqr()).sum::<f32>() * norm;
         let total = sum((1, N / 2), &self.buf);
         let bands_db: Vec<f32> = self
             .band_bins
             .iter()
             .map(|&(a, z)| power_db(sum((a, z), &self.buf) / (z - a) as f32))
             .collect();
-        let bark_raw = sum(self.bark_bins, &self.buf);
-        let rain_raw = sum(self.rain_bins, &self.buf);
+        let bark_db = power_db(sum(self.bark_bins, &self.buf));
+        let rain_db = power_db(sum(self.rain_bins, &self.buf));
 
-        // --- calibração tem prioridade sobre tudo ---
-        if self.calib.is_some() {
-            self.calibration_frame(bark_raw, rain_raw, &cfg);
-            self.publish_status(total, bands_db, &cfg);
-            return;
-        }
-
-        // --- remove a parcela do próprio mascaramento captada pelo mic ---
-        let (bark_ext, rain_ext) = match &cfg.calibration {
-            Some(c) => {
-                let g_db = self.gain_recent.iter().copied().fold(self.cur_db, f32::max);
-                let g2 = if g_db <= OFF_DB + 1.0 { 0.0 } else { db_to_pow(g_db) };
-                let k = c.coupling[cfg.color.index()];
-                ((bark_raw - k[0] * g2).max(0.1 * bark_raw), (rain_raw - k[1] * g2).max(0.1 * rain_raw))
-            }
-            None => (bark_raw, rain_raw),
-        };
-
-        // --- detector de latido: subida rápida acima do fundo ---
+        // --- latido: subida rápida acima do fundo ---
         let dt = self.dt;
         let a = move |tau: f32| 1.0 - (-dt / tau).exp();
-        let bark_db = power_db(bark_ext);
         let warm = self.t > 3.0;
         if self.bark_floor <= -100.0 {
-            // primeiro quadro: parte do nível real da sala
             self.bark_fast = bark_db;
             self.bark_floor = bark_db;
         }
         self.bark_fast += a(0.03) * (bark_db - self.bark_fast);
-        let floor_tau = if !warm {
-            0.3 // aquecimento: acompanha rápido nos dois sentidos
-        } else if self.bark_fast < self.bark_floor {
-            0.5
-        } else {
-            8.0
-        };
+        let floor_tau = if !warm { 0.3 } else if self.bark_fast < self.bark_floor { 0.5 } else { 8.0 };
         self.bark_floor += a(floor_tau) * (self.bark_fast - self.bark_floor);
         let bark_score = self.bark_fast - self.bark_floor;
-        if warm && bark_score > cfg.bark_sensitivity_db && self.t >= self.bark_suppress_until {
+        if warm && !busy && bark_score > cfg.bark_sensitivity_db {
             if !self.bark_active {
-                // início de uma série de latidos
                 self.bark_count += 1;
-                self.bark_series_start = self.n_total;
-                self.bark_vetoed = false;
-                let level = (cfg.enabled && cfg.react.latido).then(|| cfg.bark_level_db.min(cfg.max_db));
-                self.energy_event("latido", bark_score, level);
+                self.push_event("latido", bark_score, "energia");
             }
-            self.bark_until = self.t + cfg.bark_hold_s;
+            self.bark_until = self.t + BARK_HOLD_S;
             if cfg.recording {
                 self.trigger("latido", 2.0, 3.0, 20.0);
             }
         }
         self.bark_active = self.t < self.bark_until;
 
-        // --- detector de chuva: nível médio lento na faixa aguda ---
-        if !self.bark_active {
-            let rain_db = power_db(rain_ext);
-            let s = self.rain_slow.get_or_insert(rain_db);
-            *s += a(4.0) * (rain_db - *s);
+        // --- chuva: média lenta na faixa aguda vs. um fundo que se adapta sozinho ---
+        if !self.bark_active && !busy {
+            let s = *self.rain_slow.get_or_insert(rain_db);
+            let s = s + a(4.0) * (rain_db - s);
+            self.rain_slow = Some(s);
+            let f = self.rain_floor.get_or_insert(s);
+            *f += a(if s < *f { 5.0 } else { 600.0 }) * (s - *f);
         }
-        let rain_excess = match (&cfg.calibration, self.rain_slow) {
-            (Some(c), Some(s)) => Some(s - c.ambient_rain_db),
+        let rain_excess = match (self.rain_slow, self.rain_floor) {
+            (Some(s), Some(f)) if self.t > 10.0 => Some(s - f),
             _ => None,
         };
         let was_raining = self.rain_active;
@@ -401,51 +319,21 @@ impl Analyzer {
             }
         }
         if self.rain_active && !was_raining {
-            let x = rain_excess.unwrap_or(0.0);
-            let level = (cfg.enabled && cfg.react.chuva).then(|| rain_level(&cfg, x));
-            self.energy_event("chuva", x, level);
+            self.push_event("chuva", rain_excess.unwrap_or(0.0), "energia");
         }
-        if cfg.recording && warm && self.rain_active && (!was_raining || self.t - self.last_rain_clip > 600.0) {
+        if cfg.recording && warm && !busy && self.rain_active && (!was_raining || self.t - self.last_rain_clip > 600.0) {
             self.last_rain_clip = self.t;
             self.trigger("chuva", 2.0, 8.0, 20.0);
         }
 
-        // --- YAMNet: confirma, veta ou dispara por tipo de som ---
-        self.yamnet_frame(&cfg, rain_excess);
-
-        // --- volume alvo ---
-        let mut target = if cfg.min_db <= -60.0 { OFF_DB } else { cfg.min_db };
-        for (i, k) in YAM_KEYS.iter().enumerate() {
-            if self.yam_active[i] && react_of(&cfg.react, k) {
-                if let Some(level) = yam_level(&cfg, k, rain_excess) {
-                    target = target.max(level);
-                }
-            }
+        // --- YAMNet: eventos informativos ---
+        if !busy {
+            self.yamnet_frame();
         }
-        if self.rain_active && cfg.react.chuva {
-            target = target.max(rain_level(&cfg, rain_excess.unwrap_or(0.0)));
-        }
-        if self.bark_active && cfg.react.latido {
-            target = target.max(cfg.bark_level_db);
-        }
-        target = target.min(cfg.max_db);
-        if !cfg.enabled {
-            target = OFF_DB;
-        }
-        self.target_db = target;
-        let tau = if target > self.cur_db { cfg.attack_s } else { cfg.release_s };
-        // suaviza em escala dB, mas parte de um piso audível para não demorar a "ligar"
-        if self.cur_db < -70.0 && target > self.cur_db {
-            self.cur_db = -70.0;
-        }
-        self.cur_db += a(tau) * (target - self.cur_db);
-        if target <= OFF_DB && self.cur_db < -75.0 {
-            self.cur_db = OFF_DB;
-        }
-        self.publish_gain(self.cur_db, cfg.color);
 
         // --- histórico para as amostras ---
-        self.frames.push_back(FrameInfo { at: self.n_total, gain_db: self.cur_db, bark_score, rain_excess });
+        let out_db = self.shared.anc.out_db();
+        self.frames.push_back(FrameInfo { at: self.n_total, gain_db: out_db, bark_score, rain_excess });
         let oldest = self.n_total.saturating_sub(self.hist.len() as u64);
         while self.frames.front().is_some_and(|f| f.at < oldest) {
             self.frames.pop_front();
@@ -453,6 +341,7 @@ impl Analyzer {
 
         // amostra de "fundo" periódica (exemplos negativos para o modelo)
         if cfg.recording
+            && !busy
             && cfg.background_every_min > 0.0
             && self.t > 30.0
             && self.pending.is_none()
@@ -463,18 +352,12 @@ impl Analyzer {
             self.last_background = self.t;
             self.immediate_clip("fundo", 5.0);
         }
-        self.finish_pending(&cfg);
-        self.publish_status(total, bands_db, &cfg);
+        self.finish_pending();
+        self.publish_status(total, bands_db, rain_excess, &cfg);
     }
 
-    /// Decisões com o YAMNet. Sons impulsivos (latido, porta, voz) podem disparar sozinhos;
-    /// sons contínuos (chuva, trânsito) só disparam com o mascaramento baixo, porque o próprio
-    /// ruído rosa/branco pode ser confundido com chuva ("Rain", "Waterfall") e se manter no alto.
-    /// Também veta latidos do detector por energia que o YAMNet reconhece como voz/porta ignoradas.
-    fn yamnet_frame(&mut self, cfg: &Config, rain_excess: Option<f32>) {
-        for i in 0..YAM_KEYS.len() {
-            self.yam_active[i] = self.t < self.yam_until[i];
-        }
+    /// Registra no painel cada categoria que o YAMNet passa a ouvir (score ≥ 0,5).
+    fn yamnet_frame(&mut self) {
         let Some(rec) = self.yam.history.back() else { return };
         if rec.end_at <= self.last_yam_end {
             return;
@@ -484,150 +367,28 @@ impl Analyzer {
         if age_s > YAM_FRESH_S {
             return;
         }
-        let rec_end = rec.end_at;
         let cats = classifier::categories(&rec.scores, &rec.cat_idx);
-        let score = |k: &str| cats.iter().find(|c| c.key == k).map_or(0.0, |c| c.score);
-        let quiet = self.cur_db <= -55.0;
-
         for (i, k) in YAM_KEYS.iter().enumerate() {
-            let s = score(k);
+            let s = cats.iter().find(|c| c.key == *k).map_or(0.0, |c| c.score);
             if *k == "calmo" || s < YAM_ON {
                 continue;
             }
-            let continuous = matches!(*k, "chuva" | "transito");
-            let confirmed = *k == "chuva" && self.rain_active;
-            if continuous && !quiet && !confirmed {
-                continue;
+            if self.t >= self.yam_until[i] {
+                self.push_event(k, s, "yamnet");
             }
-            let hold = if continuous { 15.0 } else { cfg.bark_hold_s };
-            self.yam_until[i] = self.t + hold;
-            if !self.yam_active[i] {
-                self.yam_active[i] = true;
-                let level = (cfg.enabled && react_of(&cfg.react, k))
-                    .then(|| yam_level(cfg, k, rain_excess))
-                    .flatten()
-                    .map(|l| l.min(cfg.max_db));
-                self.push_event(k, s, "yamnet", level);
-            }
-        }
-
-        // veto: o "latido" do detector por energia era voz ou porta que o usuário mandou ignorar
-        if self.bark_active && !self.bark_vetoed && rec_end > self.bark_series_start && score("latido") < YAM_VETO_MAX {
-            let culprit = ["voz", "porta"]
-                .into_iter()
-                .filter(|k| !react_of(&cfg.react, k))
-                .map(|k| (k, score(k)))
-                .filter(|&(_, s)| s >= YAM_ON)
-                .max_by(|a, b| a.1.total_cmp(&b.1));
-            if let Some((k, s)) = culprit {
-                self.bark_until = self.t;
-                self.bark_active = false;
-                self.bark_vetoed = true;
-                self.bark_suppress_until = self.t + 3.0;
-                self.push_event(k, s, "yamnet", None);
-            }
+            self.yam_until[i] = self.t + YAM_HOLD_S;
         }
     }
 
-    fn push_event(&self, kind: &str, score: f32, source: &str, level: Option<f32>) {
+    fn push_event(&self, kind: &str, score: f32, source: &str) {
         self.shared.push_event(Event {
             t_ms: now_ms(),
             kind: kind.to_string(),
             score,
             source: source.to_string(),
-            action: if level.is_some() { "mascarou" } else { "ignorado" }.to_string(),
-            level_db: level,
+            action: "detectado".to_string(),
+            level_db: None,
         });
-    }
-
-    /// Registra uma detecção do detector por energia. `level` = volume aplicado,
-    /// ou None quando o tipo de som está desligado em `react`.
-    fn energy_event(&self, kind: &str, score: f32, level: Option<f32>) {
-        self.shared.push_event(Event {
-            t_ms: now_ms(),
-            kind: kind.to_string(),
-            score,
-            source: "energia".to_string(),
-            action: if level.is_some() { "mascarou" } else { "ignorado" }.to_string(),
-            level_db: level,
-        });
-    }
-
-    fn publish_gain(&mut self, db: f32, color: NoiseColor) {
-        let lin = if db <= OFF_DB + 1.0 { 0.0 } else { db_to_lin(db) };
-        self.shared.gain_bits.store(lin.to_bits(), Ordering::Relaxed);
-        self.shared.color.store(color.index() as u8, Ordering::Relaxed);
-        self.gain_recent.push_back(db);
-        // ~200 ms: cobre a latência saída→microfone
-        while self.gain_recent.len() as f32 * self.dt > 0.2 {
-            self.gain_recent.pop_front();
-        }
-    }
-
-    // ------------------------------------------------------------ calibração
-
-    fn start_calibration(&mut self) {
-        self.calib = Some(CalibRun { step: 0, frames: 0, acc: [0.0; 2], n: 0, ambient: [0.0; 2], coupling: [[0.0; 2]; 3] });
-        self.pending = None;
-    }
-
-    fn calibration_frame(&mut self, bark: f32, rain: f32, cfg: &Config) {
-        let settle = (CAL_SETTLE_S / self.dt) as u32;
-        let step_frames = (CAL_STEP_S / self.dt) as u32;
-        let cal_db = cfg.max_db;
-        let run = self.calib.as_mut().unwrap();
-        let (gain_db, color) = match run.step {
-            0 => (OFF_DB, cfg.color),
-            s => (cal_db, NoiseColor::ALL[s - 1]),
-        };
-        run.frames += 1;
-        if run.frames > settle {
-            run.acc[0] += bark as f64;
-            run.acc[1] += rain as f64;
-            run.n += 1;
-        }
-        let step = run.step;
-        if run.frames >= step_frames {
-            let mean = [(run.acc[0] / run.n.max(1) as f64) as f32, (run.acc[1] / run.n.max(1) as f64) as f32];
-            if step == 0 {
-                run.ambient = mean;
-            } else {
-                let g2 = db_to_pow(cal_db);
-                for i in 0..2 {
-                    run.coupling[step - 1][i] = (mean[i] - run.ambient[i]).max(0.0) / g2;
-                }
-            }
-            run.step += 1;
-            run.frames = 0;
-            run.acc = [0.0; 2];
-            run.n = 0;
-        }
-        if run.step > 3 {
-            let run = self.calib.take().unwrap();
-            let cal = Calibration {
-                ambient_bark_db: power_db(run.ambient[0]),
-                ambient_rain_db: power_db(run.ambient[1]),
-                coupling: run.coupling,
-                created_ms: now_ms(),
-            };
-            let mut new_cfg = self.shared.config();
-            new_cfg.calibration = Some(cal);
-            self.shared.save_config(new_cfg);
-            self.rain_slow = None;
-            self.rain_active = false;
-            self.bark_floor = power_db(run.ambient[0]);
-            self.cur_db = OFF_DB;
-            self.publish_gain(OFF_DB, cfg.color);
-            return;
-        }
-        self.cur_db = gain_db;
-        self.publish_gain(gain_db, color);
-        let left = (step_frames.saturating_sub(self.calib.as_ref().unwrap().frames)) as f32 * self.dt;
-        let msg = match step {
-            0 => format!("medindo o ambiente em silêncio… {left:.0} s"),
-            s => format!("tocando ruído {} ({}/3)… {left:.0} s", NoiseColor::ALL[s - 1].name(), s),
-        };
-        self.shared.status.lock().unwrap().calibrating = Some(msg);
     }
 
     // ------------------------------------------------------------ amostras
@@ -652,10 +413,10 @@ impl Analyzer {
         });
     }
 
-    fn finish_pending(&mut self, cfg: &Config) {
+    fn finish_pending(&mut self) {
         if self.pending.as_ref().is_some_and(|p| p.end <= self.n_total) {
             let p = self.pending.take().unwrap();
-            self.emit(p.start, p.end, p.triggers, cfg);
+            self.emit(p.start, p.end, p.triggers);
         }
     }
 
@@ -665,11 +426,10 @@ impl Analyzer {
         if end - start < self.rate as u64 {
             return;
         }
-        let cfg = self.shared.config();
-        self.emit(start, end, vec![kind.to_string()], &cfg);
+        self.emit(start, end, vec![kind.to_string()]);
     }
 
-    fn emit(&mut self, start: u64, end: u64, triggers: Vec<String>, cfg: &Config) {
+    fn emit(&mut self, start: u64, end: u64, triggers: Vec<String>) {
         let h = self.hist.len() as u64;
         let samples: Vec<f32> = (start..end).map(|i| self.hist[(i % h) as usize]).collect();
         let step = ((0.1 / self.dt).round() as usize).max(1);
@@ -698,7 +458,7 @@ impl Analyzer {
             label: None,
             bark_peak_db: tl.iter().map(|f| f.bark_score).fold(0.0, f32::max),
             rain_excess_peak_db: tl.iter().filter_map(|f| f.rain_excess).reduce(f32::max),
-            masking_color: cfg.color.name().to_string(),
+            masking_color: None,
             timeline_step_s: step as f32 * self.dt,
             gain_db: tl.iter().map(|f| f.gain_db.max(-100.0)).collect(),
             bark_score_db: tl.iter().map(|f| f.bark_score).collect(),
@@ -710,16 +470,12 @@ impl Analyzer {
 
     // ------------------------------------------------------------ status
 
-    fn publish_status(&mut self, total: f32, bands_db: Vec<f32>, cfg: &Config) {
+    fn publish_status(&mut self, total: f32, bands_db: Vec<f32>, rain_excess: Option<f32>, _cfg: &Config) {
         self.status_tick += 1;
         if (self.status_tick as f32) * self.dt < 0.1 {
             return;
         }
         self.status_tick = 0;
-        let rain_excess = match (&cfg.calibration, self.rain_slow) {
-            (Some(c), Some(s)) => Some(s - c.ambient_rain_db),
-            _ => None,
-        };
         let mut st = self.shared.status.lock().unwrap();
         st.sample_rate = self.rate;
         st.input_db = power_db(total);
@@ -730,13 +486,7 @@ impl Analyzer {
         st.bark_count = self.bark_count;
         st.rain_excess_db = rain_excess;
         st.rain_active = self.rain_active;
-        st.target_db = self.target_db.max(-100.0);
-        st.gain_db = self.cur_db.max(-100.0);
-        st.calibrated = cfg.calibration.is_some();
         st.recording_clip = self.pending.is_some();
-        if self.calib.is_none() {
-            st.calibrating = None;
-        }
     }
 }
 
@@ -748,14 +498,5 @@ mod tests {
     fn yam_keys_na_ordem_do_classificador() {
         let keys: Vec<&str> = classifier::CATEGORIES.iter().map(|c| c.key).collect();
         assert_eq!(keys, YAM_KEYS);
-    }
-
-    #[test]
-    fn so_sons_conhecidos_tem_volume() {
-        let cfg = Config::default();
-        for k in ["latido", "chuva", "voz", "porta", "transito"] {
-            assert!(yam_level(&cfg, k, None).is_some(), "{k}");
-        }
-        assert!(yam_level(&cfg, "calmo", None).is_none());
     }
 }
