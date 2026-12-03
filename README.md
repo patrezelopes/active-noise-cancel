@@ -1,6 +1,6 @@
-# Mascarador
+# smart-noise-masker (Mascarador)
 
-Mascaramento adaptativo de ruído externo (chuva, latidos) para um quarto.
+Mascaramento adaptativo de ruído externo (chuva, latidos) para um quarto, em Rust.
 O programa escuta o microfone, detecta os eventos e toca ruído rosa/marrom/branco
 pelos monitores, subindo o volume quando precisa e descendo devagar quando o
 ambiente acalma. A configuração é feita por um painel web local.
@@ -8,13 +8,18 @@ ambiente acalma. A configuração é feita por um painel web local.
 > Por que mascarar e não cancelar? Chuva e latido são imprevisíveis e o
 > cancelamento ativo só funciona numa bolha de poucos centímetros em volta do
 > microfone. Mascarar funciona no quarto inteiro e não depende de latência.
+> O estudo de cancelamento ativo (FxLMS) que levou a essa conclusão está em
+> [`estudos/anc/`](estudos/anc/).
+
+**Requisitos:** Linux com PipeWire ou PulseAudio (`pactl` para trocar
+dispositivos), Rust estável, um microfone e alto-falantes.
 
 ## Uso
 
 ```bash
 cargo build --release
 ./target/release/mascarador --list-devices                 # ver dispositivos
-./target/release/mascarador --output edifier --input solocast
+./target/release/mascarador          # usa o microfone e a saída padrão do sistema
 # abra http://127.0.0.1:8080
 ```
 
@@ -40,7 +45,7 @@ Description=Mascarador de ruído
 After=pipewire.service
 
 [Service]
-ExecStart=%h/dev/lopestech/mascarador/target/release/mascarador --output edifier
+ExecStart=/caminho/para/smart-noise-masker/target/release/mascarador
 Restart=on-failure
 
 [Install]
@@ -90,3 +95,17 @@ O áudio contém o mascaramento que estava tocando. Use `gain_db` para descartar
 ou ponderar trechos com mascaramento alto, ou para gerar dados aumentados.
 As amostras **sem rótulo** mais antigas são apagadas ao passar de `max_storage_mb`;
 as rotuladas nunca são apagadas automaticamente.
+
+## Estrutura
+
+- `src/`: programa (áudio, análise, classificador, painel, amostras).
+- `web/`: painel (Bootstrap 5.3 e Bootstrap Icons embutidos em `web/vendor/`).
+- `models/yamnet/`: modelo YAMNet em ONNX.
+- `estudos/anc/`: estudo de cancelamento ativo de ruído (FxLMS), com simulador.
+- `.claude/`: skills, agents e regras usados no desenvolvimento com o Claude Code.
+
+## Créditos e licenças de terceiros
+
+- YAMNet (Google, treinado no AudioSet), conversão ONNX da Qualcomm AI Hub
+  (`qualcomm/YamNet`); licenças em `models/yamnet/LICENSE`.
+- Bootstrap e Bootstrap Icons (MIT); licenças em `web/vendor/`.
