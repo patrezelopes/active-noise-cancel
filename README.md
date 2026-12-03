@@ -23,6 +23,12 @@ cargo build --release
    volume máximo configurado).
 3. Ajuste sensibilidade e volumes observando os medidores.
 
+Microfone e saída podem ser trocados no painel (`input_device`/`output_device`
+na config; `null` = padrão do sistema). A troca usa o `pactl` para mover os
+streams do programa no PipeWire/PulseAudio, sem reabri-los, e apaga a
+calibração: calibre de novo depois de trocar. `react` escolhe quais sons sobem o
+volume (o detector por energia usa `latido` e `chuva`).
+
 O painel só escuta em `127.0.0.1`. Configuração em `~/.config/mascarador/config.json`.
 
 ### Rodar sempre em segundo plano (systemd do usuário)

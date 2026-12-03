@@ -15,7 +15,7 @@ use rustfft::{Fft, FftPlanner};
 use crate::clips::{ClipJob, ClipMeta};
 use crate::config::{Calibration, Config, NoiseColor};
 use crate::dsp::{db_to_lin, db_to_pow, power_db};
-use crate::shared::{Command, Shared};
+use crate::shared::{Command, Event, Shared};
 
 const N: usize = 1024;
 const HOP: usize = 512;
@@ -57,6 +57,12 @@ struct CalibRun {
 
 const CAL_SETTLE_S: f32 = 0.7;
 const CAL_STEP_S: f32 = 3.0;
+
+/// Volume do mascaramento para a chuva `excess` dB acima do ambiente calibrado.
+fn rain_level(cfg: &Config, excess: f32) -> f32 {
+    let x = excess - cfg.rain_threshold_db;
+    (cfg.rain_level_db + x.max(0.0) * cfg.rain_follow).min(cfg.max_db)
+}
 
 pub fn spawn(shared: Arc<Shared>, cons: HeapCons<f32>, rate: u32, cmd_rx: Receiver<Command>, clip_tx: Sender<ClipJob>) {
     std::thread::Builder::new()
@@ -255,7 +261,10 @@ impl Analyzer {
         let bark_score = self.bark_fast - self.bark_floor;
         if warm && bark_score > cfg.bark_sensitivity_db {
             if !self.bark_active {
+                // início de uma série de latidos
                 self.bark_count += 1;
+                let level = (cfg.enabled && cfg.react.latido).then(|| cfg.bark_level_db.min(cfg.max_db));
+                self.energy_event("latido", bark_score, level);
             }
             self.bark_until = self.t + cfg.bark_hold_s;
             if cfg.recording {
@@ -282,6 +291,11 @@ impl Analyzer {
                 self.rain_active = false;
             }
         }
+        if self.rain_active && !was_raining {
+            let x = rain_excess.unwrap_or(0.0);
+            let level = (cfg.enabled && cfg.react.chuva).then(|| rain_level(&cfg, x));
+            self.energy_event("chuva", x, level);
+        }
         if cfg.recording && warm && self.rain_active && (!was_raining || self.t - self.last_rain_clip > 600.0) {
             self.last_rain_clip = self.t;
             self.trigger("chuva", 2.0, 8.0, 20.0);
@@ -289,11 +303,10 @@ impl Analyzer {
 
         // --- volume alvo ---
         let mut target = if cfg.min_db <= -60.0 { OFF_DB } else { cfg.min_db };
-        if self.rain_active {
-            let x = rain_excess.unwrap_or(0.0) - cfg.rain_threshold_db;
-            target = target.max(cfg.rain_level_db + x.max(0.0) * cfg.rain_follow);
+        if self.rain_active && cfg.react.chuva {
+            target = target.max(rain_level(&cfg, rain_excess.unwrap_or(0.0)));
         }
-        if self.bark_active {
+        if self.bark_active && cfg.react.latido {
             target = target.max(cfg.bark_level_db);
         }
         target = target.min(cfg.max_db);
@@ -333,6 +346,19 @@ impl Analyzer {
         }
         self.finish_pending(&cfg);
         self.publish_status(total, bands_db, &cfg);
+    }
+
+    /// Registra uma detecção do detector por energia. `level` = volume aplicado,
+    /// ou None quando o tipo de som está desligado em `react`.
+    fn energy_event(&self, kind: &str, score: f32, level: Option<f32>) {
+        self.shared.push_event(Event {
+            t_ms: now_ms(),
+            kind: kind.to_string(),
+            score,
+            source: "energia".to_string(),
+            action: if level.is_some() { "mascarou" } else { "ignorado" }.to_string(),
+            level_db: level,
+        });
     }
 
     fn publish_gain(&mut self, db: f32, color: NoiseColor) {
