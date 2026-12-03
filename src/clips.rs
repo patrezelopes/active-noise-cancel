@@ -13,6 +13,7 @@ use std::sync::Arc;
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::classifier::LabelScore;
 use crate::shared::Shared;
 
 pub const LABELS: [&str; 5] = ["latido", "chuva", "normal", "voz", "outro"];
@@ -38,6 +39,9 @@ pub struct ClipMeta {
     pub gain_db: Vec<f32>,
     pub bark_score_db: Vec<f32>,
     pub rain_excess_db: Vec<Option<f32>>,
+    /// Top 5 classes do AudioSet (YAMNet) com o maior score visto na amostra.
+    #[serde(default)]
+    pub yamnet: Option<Vec<LabelScore>>,
 }
 
 /// Versão resumida para a listagem no painel.

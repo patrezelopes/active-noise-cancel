@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, Sender, TrySendError};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -12,10 +12,12 @@ use ringbuf::HeapCons;
 use rustfft::num_complex::Complex;
 use rustfft::{Fft, FftPlanner};
 
+use crate::classifier::{self, Block, ScoreRecord};
 use crate::clips::{ClipJob, ClipMeta};
 use crate::config::{Calibration, Config, NoiseColor};
 use crate::dsp::{db_to_lin, db_to_pow, power_db};
 use crate::shared::{Command, Event, Shared};
+use crate::yamnet::Resampler;
 
 const N: usize = 1024;
 const HOP: usize = 512;
@@ -64,10 +66,63 @@ fn rain_level(cfg: &Config, excess: f32) -> f32 {
     (cfg.rain_level_db + x.max(0.0) * cfg.rain_follow).min(cfg.max_db)
 }
 
-pub fn spawn(shared: Arc<Shared>, cons: HeapCons<f32>, rate: u32, cmd_rx: Receiver<Command>, clip_tx: Sender<ClipJob>) {
+/// Ligação com a thread do classificador: reamostra para 16 kHz, envia blocos
+/// e guarda os resultados recentes (para os metadados das amostras).
+struct YamLink {
+    resampler: Resampler,
+    out: Vec<f32>,
+    tx: Option<std::sync::mpsc::SyncSender<Block>>,
+    results: Receiver<ScoreRecord>,
+    history: VecDeque<ScoreRecord>,
+}
+
+impl YamLink {
+    fn new(link: classifier::Link, rate: u32) -> Self {
+        Self {
+            resampler: Resampler::new(rate),
+            out: Vec::with_capacity(classifier::BLOCK_LEN * 2),
+            tx: Some(link.tx),
+            results: link.results,
+            history: VecDeque::new(),
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, s: f32, n_total: u64) {
+        let Some(tx) = &self.tx else { return };
+        self.resampler.push(s, &mut self.out);
+        if self.out.len() >= classifier::BLOCK_LEN {
+            let block = Block { end_at: n_total, samples: std::mem::take(&mut self.out) };
+            self.out.reserve(classifier::BLOCK_LEN * 2);
+            match tx.try_send(block) {
+                Ok(()) | Err(TrySendError::Full(_)) => {} // atrasado: descarta o bloco
+                Err(TrySendError::Disconnected(_)) => self.tx = None, // sem modelo
+            }
+        }
+    }
+
+    /// Recolhe os resultados novos e esquece os mais antigos que `oldest`.
+    fn collect(&mut self, oldest: u64) {
+        while let Ok(r) = self.results.try_recv() {
+            self.history.push_back(r);
+        }
+        while self.history.front().is_some_and(|r| r.end_at < oldest) {
+            self.history.pop_front();
+        }
+    }
+}
+
+pub fn spawn(
+    shared: Arc<Shared>,
+    cons: HeapCons<f32>,
+    rate: u32,
+    cmd_rx: Receiver<Command>,
+    clip_tx: Sender<ClipJob>,
+    yam: classifier::Link,
+) {
     std::thread::Builder::new()
         .name("analise".into())
-        .spawn(move || Analyzer::new(shared, rate, clip_tx).run(cons, cmd_rx))
+        .spawn(move || Analyzer::new(shared, rate, clip_tx, YamLink::new(yam, rate)).run(cons, cmd_rx))
         .expect("thread de análise");
 }
 
@@ -76,6 +131,7 @@ struct Analyzer {
     rate: u32,
     dt: f32,
     clip_tx: Sender<ClipJob>,
+    yam: YamLink,
 
     fft: Arc<dyn Fft<f32>>,
     window: Vec<f32>,
@@ -113,7 +169,7 @@ struct Analyzer {
 }
 
 impl Analyzer {
-    fn new(shared: Arc<Shared>, rate: u32, clip_tx: Sender<ClipJob>) -> Self {
+    fn new(shared: Arc<Shared>, rate: u32, clip_tx: Sender<ClipJob>, yam: YamLink) -> Self {
         let fft = FftPlanner::new().plan_fft_forward(N);
         let window: Vec<f32> = (0..N)
             .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos())
@@ -168,6 +224,7 @@ impl Analyzer {
             shared,
             rate,
             clip_tx,
+            yam,
         }
     }
 
@@ -186,6 +243,7 @@ impl Analyzer {
                 let h = self.hist.len();
                 self.hist[(self.n_total % h as u64) as usize] = s;
                 self.n_total += 1;
+                self.yam.push(s, self.n_total);
                 self.frame[hop_keep + self.fill] = s;
                 self.fill += 1;
                 if self.fill == HOP {
@@ -194,6 +252,7 @@ impl Analyzer {
                     self.fill = 0;
                 }
             }
+            self.yam.collect(self.n_total.saturating_sub(self.hist.len() as u64));
             if !got {
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -483,12 +542,19 @@ impl Analyzer {
         let step = ((0.1 / self.dt).round() as usize).max(1);
         let tl: Vec<FrameInfo> = self.frames.iter().filter(|f| f.at >= start && f.at < end).step_by(step).copied().collect();
         let created_ms = now_ms();
-        let suggested = match triggers[0].as_str() {
+        let mut suggested = match triggers[0].as_str() {
             "latido" => Some("latido".to_string()),
             "chuva" => Some("chuva".to_string()),
             "fundo" => Some("normal".to_string()),
             _ => None,
         };
+        self.yam.collect(self.n_total.saturating_sub(self.hist.len() as u64));
+        let yamnet = classifier::clip_summary(self.yam.history.iter(), start, end).map(|(top, sug)| {
+            if suggested.is_none() {
+                suggested = sug;
+            }
+            top
+        });
         let meta = ClipMeta {
             id: format!("{created_ms}_{}", triggers[0]),
             created_ms,
@@ -504,6 +570,7 @@ impl Analyzer {
             gain_db: tl.iter().map(|f| f.gain_db.max(-100.0)).collect(),
             bark_score_db: tl.iter().map(|f| f.bark_score).collect(),
             rain_excess_db: tl.iter().map(|f| f.rain_excess).collect(),
+            yamnet,
         };
         let _ = self.clip_tx.send(ClipJob { meta, samples });
     }

@@ -58,6 +58,13 @@ systemctl --user enable --now mascarador
   fundo que se adapta. O volume fica alto por `bark_hold_s` após o último latido.
 - **Chuva:** média lenta (4 s) da energia em 2–8 kHz comparada com o ambiente
   calmo medido na calibração.
+- **Classificador (YAMNet):** o áudio é reamostrado para 16 kHz e, a cada
+  0,48 s, o último 0,96 s passa pelo YAMNet (521 classes do AudioSet, via
+  `tract-onnx`, ~4 ms por inferência). O painel recebe os scores das categorias
+  latido, chuva, voz, porta, trânsito e calmo em `classifier` do
+  `/api/status`. O modelo fica em `models/yamnet/` (ou `--model-dir`, ou
+  `~/.local/share/mascarador/models/yamnet`); sem ele o programa funciona sem
+  classificador.
 - **Realimentação:** o microfone também ouve o mascaramento. A calibração mede
   quanto de cada cor de ruído volta para o microfone, e esse valor é subtraído
   antes da detecção. Sem isso o programa subiria o volume sozinho.
@@ -72,11 +79,12 @@ Em `~/.local/share/mascarador/clips/`, um par por amostra:
 | campo | significado |
 |---|---|
 | `triggers` | o que disparou: `latido`, `chuva`, `fundo`, `manual` |
-| `suggested` | rótulo sugerido pelo detector simples |
+| `suggested` | rótulo sugerido pelo detector simples (ou pelo YAMNet, se o detector não sugerir) |
 | `label` | rótulo confirmado no painel: `latido`, `chuva`, `normal`, `voz`, `outro` ou `null` |
 | `gain_db[]` | volume do mascaramento tocando durante a gravação (a cada `timeline_step_s`) |
 | `bark_score_db[]`, `rain_excess_db[]` | saída do detector na mesma linha do tempo |
 | `masking_color` | cor do ruído tocando |
+| `yamnet` | top 5 classes do AudioSet com o maior score visto durante a amostra |
 
 O áudio contém o mascaramento que estava tocando. Use `gain_db` para descartar
 ou ponderar trechos com mascaramento alto, ou para gerar dados aumentados.

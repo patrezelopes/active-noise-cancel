@@ -7,6 +7,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 
+use crate::classifier::ClassifierStatus;
 use crate::config::Config;
 
 pub enum Command {
@@ -56,6 +57,8 @@ pub struct Status {
     pub last_error: Option<String>,
     /// Últimas detecções, a mais nova primeiro.
     pub events: Vec<Event>,
+    /// Última inferência do YAMNet (`null` antes da primeira).
+    pub classifier: Option<ClassifierStatus>,
 }
 
 pub struct Shared {
