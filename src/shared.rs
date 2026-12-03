@@ -14,6 +14,26 @@ pub enum Command {
     RecordNow,
 }
 
+/// Quantos eventos o painel mostra.
+pub const MAX_EVENTS: usize = 20;
+
+/// Uma detecção, para o registro de eventos do painel.
+#[derive(Clone, Debug, Serialize)]
+pub struct Event {
+    /// Quando (ms desde 1970).
+    pub t_ms: u64,
+    /// "latido", "chuva", "voz", "porta", "transito" ou "calmo".
+    pub kind: String,
+    /// "energia": valor do detector em dB; "yamnet": probabilidade 0..1.
+    pub score: f32,
+    /// "energia" ou "yamnet".
+    pub source: String,
+    /// "mascarou" ou "ignorado".
+    pub action: String,
+    /// Volume alvo aplicado (dBFS); None se ignorado.
+    pub level_db: Option<f32>,
+}
+
 #[derive(Clone, Debug, Serialize, Default)]
 pub struct Status {
     pub input_device: String,
@@ -34,6 +54,8 @@ pub struct Status {
     pub recording_clip: bool,
     pub clips_saved: u32,
     pub last_error: Option<String>,
+    /// Últimas detecções, a mais nova primeiro.
+    pub events: Vec<Event>,
 }
 
 pub struct Shared {
@@ -60,7 +82,48 @@ impl Shared {
         *self.config.lock().unwrap() = cfg;
     }
 
+    /// Registra uma detecção no topo da lista de eventos.
+    pub fn push_event(&self, ev: Event) {
+        let mut st = self.status.lock().unwrap();
+        st.events.insert(0, ev);
+        st.events.truncate(MAX_EVENTS);
+    }
+
     pub fn send(&self, cmd: Command) {
         let _ = self.cmd_tx.lock().unwrap().send(cmd);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn eventos_mais_novos_primeiro_e_limitados() {
+        let (tx, _rx) = mpsc::channel();
+        let s = Shared {
+            config: Mutex::new(Config::default()),
+            config_path: PathBuf::new(),
+            clips_dir: PathBuf::new(),
+            status: Mutex::new(Status::default()),
+            gain_bits: AtomicU32::new(0),
+            color: AtomicU8::new(1),
+            cmd_tx: Mutex::new(tx),
+        };
+        for i in 0..25 {
+            s.push_event(Event {
+                t_ms: i,
+                kind: "latido".into(),
+                score: 15.0,
+                source: "energia".into(),
+                action: "mascarou".into(),
+                level_db: Some(-30.0),
+            });
+        }
+        let ev = s.status.lock().unwrap().events.clone();
+        assert_eq!(ev.len(), MAX_EVENTS);
+        assert_eq!(ev[0].t_ms, 24);
+        assert_eq!(ev[MAX_EVENTS - 1].t_ms, 5);
     }
 }

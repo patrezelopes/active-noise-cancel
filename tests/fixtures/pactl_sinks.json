@@ -1,0 +1,62 @@
+[
+ {
+  "index": 64,
+  "state": "SUSPENDED",
+  "name": "alsa_output.pci-0000_05_00.6.analog-stereo",
+  "description": "(null)",
+  "driver": "PipeWire",
+  "sample_specification": "s32le 2ch 48000Hz",
+  "properties": {
+   "alsa.card_name": "HD-Audio Generic",
+   "alsa.long_card_name": "HD-Audio Generic at 0xd04c0000 irq 74",
+   "device.class": "sound",
+   "device.profile.description": "(null)",
+   "device.profile.name": "analog-stereo",
+   "media.class": "Audio/Sink",
+   "device.description": "Family 17h/19h HD Audio Controller",
+   "node.name": "alsa_output.pci-0000_05_00.6.analog-stereo",
+   "node.nick": "ALC256 Analog",
+   "device.nick": "HD-Audio Generic"
+  }
+ },
+ {
+  "index": 5297,
+  "state": "SUSPENDED",
+  "name": "alsa_output.usb-JieLi_Technology_USB_Audio_2023.06.20-00.analog-stereo",
+  "description": "(null)",
+  "driver": "PipeWire",
+  "sample_specification": "s24le 2ch 48000Hz",
+  "properties": {
+   "alsa.card_name": "USB Audio",
+   "alsa.long_card_name": "JieLi Technology USB Audio at usb-0000:05:00.3-2.4.3, full speed",
+   "device.class": "sound",
+   "device.profile.description": "(null)",
+   "device.profile.name": "analog-stereo",
+   "media.class": "Audio/Sink",
+   "device.description": "USB Audio",
+   "node.name": "alsa_output.usb-JieLi_Technology_USB_Audio_2023.06.20-00.analog-stereo",
+   "node.nick": "USB Audio",
+   "device.nick": "USB Audio"
+  }
+ },
+ {
+  "index": 5649,
+  "state": "RUNNING",
+  "name": "alsa_output.pci-0000_05_00.1.hdmi-stereo",
+  "description": "(null)",
+  "driver": "PipeWire",
+  "sample_specification": "s32le 2ch 48000Hz",
+  "properties": {
+   "alsa.card_name": "HD-Audio Generic",
+   "alsa.long_card_name": "HD-Audio Generic at 0xd04c8000 irq 73",
+   "device.class": "sound",
+   "device.profile.description": "(null)",
+   "device.profile.name": "hdmi-stereo",
+   "media.class": "Audio/Sink",
+   "device.description": "Renoir Radeon High Definition Audio Controller",
+   "node.name": "alsa_output.pci-0000_05_00.1.hdmi-stereo",
+   "node.nick": "34GL750",
+   "device.nick": "HD-Audio Generic"
+  }
+ }
+]

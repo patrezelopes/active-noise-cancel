@@ -2,6 +2,7 @@ mod analysis;
 mod audio;
 mod clips;
 mod config;
+mod devices;
 mod dsp;
 mod server;
 mod shared;
@@ -72,6 +73,7 @@ fn main() -> Result<()> {
     let (clip_tx, clip_rx) = mpsc::channel();
     clips::spawn_writer(shared.clone(), clip_rx);
     analysis::spawn(shared.clone(), cons, streams.in_rate, cmd_rx, clip_tx);
+    devices::spawn_initial_apply(shared.clone());
 
     println!("Microfone: {}", streams.input_name);
     println!("Saída:     {}", streams.output_name);

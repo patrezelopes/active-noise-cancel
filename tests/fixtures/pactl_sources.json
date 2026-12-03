@@ -1,0 +1,142 @@
+[
+ {
+  "index": 64,
+  "state": "SUSPENDED",
+  "name": "alsa_output.pci-0000_05_00.6.analog-stereo.monitor",
+  "description": "(null)",
+  "driver": "PipeWire",
+  "sample_specification": "s32le 2ch 48000Hz",
+  "properties": {
+   "alsa.card_name": "HD-Audio Generic",
+   "alsa.long_card_name": "HD-Audio Generic at 0xd04c0000 irq 74",
+   "device.class": "monitor",
+   "device.profile.description": "(null)",
+   "device.profile.name": "analog-stereo",
+   "media.class": "Audio/Sink",
+   "device.description": "Family 17h/19h HD Audio Controller",
+   "node.name": "alsa_output.pci-0000_05_00.6.analog-stereo",
+   "node.nick": "ALC256 Analog",
+   "device.nick": "HD-Audio Generic"
+  }
+ },
+ {
+  "index": 65,
+  "state": "SUSPENDED",
+  "name": "alsa_input.pci-0000_05_00.6.analog-stereo",
+  "description": "(null)",
+  "driver": "PipeWire",
+  "sample_specification": "s32le 2ch 48000Hz",
+  "properties": {
+   "alsa.card_name": "HD-Audio Generic",
+   "alsa.long_card_name": "HD-Audio Generic at 0xd04c0000 irq 74",
+   "device.class": "sound",
+   "device.profile.description": "(null)",
+   "device.profile.name": "analog-stereo",
+   "media.class": "Audio/Source",
+   "device.description": "Family 17h/19h HD Audio Controller",
+   "node.name": "alsa_input.pci-0000_05_00.6.analog-stereo",
+   "node.nick": "ALC256 Analog",
+   "device.nick": "HD-Audio Generic"
+  }
+ },
+ {
+  "index": 5250,
+  "state": "RUNNING",
+  "name": "alsa_input.usb-HP__Inc_HyperX_SoloCast-00.analog-stereo",
+  "description": "(null)",
+  "driver": "PipeWire",
+  "sample_specification": "s24le 2ch 48000Hz",
+  "properties": {
+   "alsa.card_name": "HyperX SoloCast",
+   "alsa.long_card_name": "HP, Inc HyperX SoloCast at usb-0000:05:00.3-2.4.1, full speed",
+   "device.class": "sound",
+   "device.profile.description": "(null)",
+   "device.profile.name": "analog-stereo",
+   "media.class": "Audio/Source",
+   "device.description": "HyperX SoloCast",
+   "node.name": "alsa_input.usb-HP__Inc_HyperX_SoloCast-00.analog-stereo",
+   "node.nick": "HyperX SoloCast",
+   "device.nick": "HyperX SoloCast"
+  }
+ },
+ {
+  "index": 5294,
+  "state": "SUSPENDED",
+  "name": "alsa_input.usb-046d_C270_HD_WEBCAM_200901010001-02.mono-fallback",
+  "description": "Webcam C270 Mono",
+  "driver": "PipeWire",
+  "sample_specification": "s16le 1ch 48000Hz",
+  "properties": {
+   "alsa.card_name": "C270 HD WEBCAM",
+   "alsa.long_card_name": "C270 HD WEBCAM at usb-0000:05:00.4-2, high speed",
+   "device.class": "sound",
+   "device.profile.description": "Mono",
+   "device.profile.name": "mono-fallback",
+   "media.class": "Audio/Source",
+   "device.description": "Webcam C270",
+   "node.name": "alsa_input.usb-046d_C270_HD_WEBCAM_200901010001-02.mono-fallback",
+   "node.nick": "C270 HD WEBCAM",
+   "device.nick": "C270 HD WEBCAM"
+  }
+ },
+ {
+  "index": 5297,
+  "state": "SUSPENDED",
+  "name": "alsa_output.usb-JieLi_Technology_USB_Audio_2023.06.20-00.analog-stereo.monitor",
+  "description": "(null)",
+  "driver": "PipeWire",
+  "sample_specification": "s24le 2ch 48000Hz",
+  "properties": {
+   "alsa.card_name": "USB Audio",
+   "alsa.long_card_name": "JieLi Technology USB Audio at usb-0000:05:00.3-2.4.3, full speed",
+   "device.class": "monitor",
+   "device.profile.description": "(null)",
+   "device.profile.name": "analog-stereo",
+   "media.class": "Audio/Sink",
+   "device.description": "USB Audio",
+   "node.name": "alsa_output.usb-JieLi_Technology_USB_Audio_2023.06.20-00.analog-stereo",
+   "node.nick": "USB Audio",
+   "device.nick": "USB Audio"
+  }
+ },
+ {
+  "index": 5298,
+  "state": "SUSPENDED",
+  "name": "alsa_input.usb-JieLi_Technology_USB_Audio_2023.06.20-00.analog-stereo.5",
+  "description": "(null)",
+  "driver": "PipeWire",
+  "sample_specification": "s16le 2ch 48000Hz",
+  "properties": {
+   "alsa.card_name": "USB Audio",
+   "alsa.long_card_name": "JieLi Technology USB Audio at usb-0000:05:00.3-2.4.3, full speed",
+   "device.class": "sound",
+   "device.profile.description": "(null)",
+   "device.profile.name": "analog-stereo",
+   "media.class": "Audio/Source",
+   "device.description": "USB Audio",
+   "node.name": "alsa_input.usb-JieLi_Technology_USB_Audio_2023.06.20-00.analog-stereo.5",
+   "node.nick": "USB Audio",
+   "device.nick": "USB Audio"
+  }
+ },
+ {
+  "index": 5649,
+  "state": "RUNNING",
+  "name": "alsa_output.pci-0000_05_00.1.hdmi-stereo.monitor",
+  "description": "(null)",
+  "driver": "PipeWire",
+  "sample_specification": "s32le 2ch 48000Hz",
+  "properties": {
+   "alsa.card_name": "HD-Audio Generic",
+   "alsa.long_card_name": "HD-Audio Generic at 0xd04c8000 irq 73",
+   "device.class": "monitor",
+   "device.profile.description": "(null)",
+   "device.profile.name": "hdmi-stereo",
+   "media.class": "Audio/Sink",
+   "device.description": "Renoir Radeon High Definition Audio Controller",
+   "node.name": "alsa_output.pci-0000_05_00.1.hdmi-stereo",
+   "node.nick": "34GL750",
+   "device.nick": "HD-Audio Generic"
+  }
+ }
+]

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::clips::{self, ClipSummary, LABELS};
 use crate::config::Config;
+use crate::devices::{self, DevicesReport};
 use crate::shared::{Command, Shared, Status};
 
 type St = State<Arc<Shared>>;
@@ -23,6 +24,7 @@ pub async fn serve(shared: Arc<Shared>, port: u16) -> Result<()> {
         .route("/", get(index))
         .route("/api/status", get(status))
         .route("/api/config", get(get_config).put(put_config))
+        .route("/api/devices", get(get_devices))
         .route("/api/calibrate", post(calibrate))
         .route("/api/record", post(record))
         .route("/api/clips", get(list_clips))
@@ -53,10 +55,24 @@ async fn get_config(State(s): St) -> Json<Config> {
 }
 
 async fn put_config(State(s): St, Json(mut new): Json<Config>) -> Json<Config> {
-    new.calibration = s.config().calibration; // a calibração só muda pela calibração
+    let old = s.config();
     new.sanitize();
+    let devices_changed = new.input_device != old.input_device || new.output_device != old.output_device;
+    // a calibração só muda pela calibração, exceto quando o par mic/saída muda:
+    // o acoplamento medido deixa de valer
+    new.calibration = if devices_changed { None } else { old.calibration };
     s.save_config(new.clone());
+    if devices_changed {
+        s.status.lock().unwrap().last_error =
+            Some("dispositivo de áudio alterado: a calibração foi apagada, calibre de novo".into());
+        let sh = s.clone();
+        let _ = tokio::task::spawn_blocking(move || devices::apply(&sh)).await;
+    }
     Json(new)
+}
+
+async fn get_devices() -> Json<DevicesReport> {
+    Json(tokio::task::spawn_blocking(devices::report).await.unwrap_or_default())
 }
 
 async fn calibrate(State(s): St) -> StatusCode {

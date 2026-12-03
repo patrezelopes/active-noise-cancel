@@ -55,6 +55,25 @@ pub struct Calibration {
     pub created_ms: u64,
 }
 
+/// Quais sons disparam o mascaramento. O detector por energia só usa `latido` e
+/// `chuva`; as demais chaves são do classificador.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct React {
+    pub latido: bool,
+    pub chuva: bool,
+    pub voz: bool,
+    pub porta: bool,
+    pub transito: bool,
+    pub calmo: bool,
+}
+
+impl Default for React {
+    fn default() -> Self {
+        Self { latido: true, chuva: true, voz: false, porta: false, transito: true, calmo: false }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -87,6 +106,12 @@ pub struct Config {
     pub background_every_min: f32,
     /// Espaço máximo das amostras (MB). Remove as mais antigas sem rótulo.
     pub max_storage_mb: f32,
+    /// Microfone (nome do source no PipeWire/PulseAudio). None = padrão do sistema.
+    pub input_device: Option<String>,
+    /// Saída (nome do sink no PipeWire/PulseAudio). None = padrão do sistema.
+    pub output_device: Option<String>,
+    /// Quais sons sobem o volume do mascaramento.
+    pub react: React,
     pub calibration: Option<Calibration>,
 }
 
@@ -108,6 +133,9 @@ impl Default for Config {
             recording: true,
             background_every_min: 20.0,
             max_storage_mb: 1000.0,
+            input_device: None,
+            output_device: None,
+            react: React::default(),
             calibration: None,
         }
     }
@@ -129,6 +157,11 @@ impl Config {
         self.release_s = fix(self.release_s, 0.2, 120.0, d.release_s);
         self.background_every_min = fix(self.background_every_min, 0.0, 1440.0, d.background_every_min);
         self.max_storage_mb = fix(self.max_storage_mb, 10.0, 100_000.0, d.max_storage_mb);
+        let dev = |v: &mut Option<String>| {
+            *v = v.take().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        };
+        dev(&mut self.input_device);
+        dev(&mut self.output_device);
     }
 
     pub fn load(path: &Path) -> Self {
@@ -174,4 +207,29 @@ pub fn default_data_dir() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| home().join(".local/share"))
         .join("mascarador")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_antiga_ganha_padroes() {
+        let c: Config = serde_json::from_str(r#"{"enabled": false, "react": {"voz": true}}"#).unwrap();
+        assert!(!c.enabled);
+        assert_eq!(c.input_device, None);
+        assert_eq!(c.output_device, None);
+        assert!(c.react.voz && c.react.latido && c.react.chuva && c.react.transito);
+        assert!(!c.react.porta && !c.react.calmo);
+        let d: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!(d.react, React::default());
+    }
+
+    #[test]
+    fn dispositivo_vazio_vira_padrao() {
+        let mut c = Config { input_device: Some("  ".into()), output_device: Some(" x ".into()), ..Config::default() };
+        c.sanitize();
+        assert_eq!(c.input_device, None);
+        assert_eq!(c.output_device.as_deref(), Some("x"));
+    }
 }

@@ -1,0 +1,38 @@
+[
+ {
+  "index": 5400,
+  "driver": "PipeWire",
+  "owner_module": null,
+  "client": "5390",
+  "sink": 5649,
+  "sample_specification": "float32le 2ch 48000Hz",
+  "corked": false,
+  "properties": {
+   "application.name": "Firefox",
+   "application.process.id": "4242",
+   "application.process.binary": "firefox",
+   "media.name": "Playback",
+   "node.name": "Firefox",
+   "media.class": "Stream/Output/Audio",
+   "object.serial": "5400"
+  }
+ },
+ {
+  "index": 5703,
+  "driver": "PipeWire",
+  "owner_module": null,
+  "client": "5683",
+  "sink": 5649,
+  "sample_specification": "float32le 2ch 44100Hz",
+  "corked": false,
+  "properties": {
+   "application.name": "ALSA plug-in [mascarador]",
+   "application.process.id": "3688622",
+   "application.process.binary": "mascarador",
+   "media.name": "ALSA Playback",
+   "node.name": "ALSA plug-in [mascarador]",
+   "media.class": "Stream/Output/Audio",
+   "object.serial": "5703"
+  }
+ }
+]
