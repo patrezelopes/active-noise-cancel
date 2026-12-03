@@ -1,10 +1,12 @@
 mod analysis;
 mod audio;
+mod classifier;
 mod clips;
 mod config;
 mod dsp;
 mod server;
 mod shared;
+mod yamnet;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU8};
@@ -35,6 +37,9 @@ struct Cli {
     /// Arquivo de configuração.
     #[arg(long)]
     config: Option<PathBuf>,
+    /// Pasta do modelo YAMNet (yamnet.onnx, yamnet.data, labels.txt).
+    #[arg(long)]
+    model_dir: Option<PathBuf>,
     /// Lista os dispositivos de áudio e sai.
     #[arg(long)]
     list_devices: bool,
@@ -71,7 +76,8 @@ fn main() -> Result<()> {
     }
     let (clip_tx, clip_rx) = mpsc::channel();
     clips::spawn_writer(shared.clone(), clip_rx);
-    analysis::spawn(shared.clone(), cons, streams.in_rate, cmd_rx, clip_tx);
+    let yam = classifier::spawn(shared.clone(), cli.model_dir.clone(), streams.in_rate);
+    analysis::spawn(shared.clone(), cons, streams.in_rate, cmd_rx, clip_tx, yam);
 
     println!("Microfone: {}", streams.input_name);
     println!("Saída:     {}", streams.output_name);

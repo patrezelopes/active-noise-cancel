@@ -7,6 +7,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 
+use crate::classifier::ClassifierStatus;
 use crate::config::Config;
 
 pub enum Command {
@@ -34,6 +35,8 @@ pub struct Status {
     pub recording_clip: bool,
     pub clips_saved: u32,
     pub last_error: Option<String>,
+    /// Última inferência do YAMNet (`null` antes da primeira).
+    pub classifier: Option<ClassifierStatus>,
 }
 
 pub struct Shared {
