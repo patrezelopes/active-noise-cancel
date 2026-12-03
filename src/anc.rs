@@ -648,7 +648,10 @@ impl Anc {
     /// entram na referência, então não são amplificados.
     fn tone_step(&mut self, e: f32) -> f32 {
         // passo relativo ao knob de adaptação (1e-4 → constante de tempo ~2 s)
-        let mu_t = 1e-4 * (self.mu / 1e-4);
+        // constante de tempo do LMS ≈ 2/μ amostras; com atraso longo ela precisa ficar bem acima
+        // da latência (≥ 4×), senão o filtro corrige antes de ouvir o efeito e oscila
+        let lat_samples = self.latency_ms.unwrap_or(40.0) * self.rate as f32 / 1000.0;
+        let mu_t = (1e-4 * (self.mu / 1e-4)).min(0.5 / lat_samples.max(1.0));
         let k = DEMOD_K / self.rate as f32;
         let leak = 1.0 - self.leak;
         let mut y = 0.0;
@@ -760,10 +763,12 @@ impl Anc {
             }
         }
         let total_limit = if self.tonal { -6.0 } else { -WORSE_DB };
-        if let Some(a) = attenuation_db.filter(|_| self.run_s > WORSE_GRACE_S) {
+        // piora grande: pausa na hora, sem esperar a margem de convergência
+        let big = attenuation_db.is_some_and(|a| a < -10.0) && self.run_s > 2.0;
+        if let Some(a) = attenuation_db.filter(|_| self.run_s > WORSE_GRACE_S || big) {
             if a < total_limit {
                 self.worse_s += window as f32 / self.rate as f32;
-                if self.worse_s >= WORSE_S {
+                if self.worse_s >= WORSE_S || (big && self.worse_s >= 0.5) {
                     let msg = format!(
                         "o cancelamento estava aumentando o ruído no microfone ({:.1} dB) e foi pausado; \
                          confira a posição do microfone e calibre de novo",
@@ -1013,6 +1018,45 @@ mod tests {
 
     fn simula(delay_ms: f32) -> AncStatus {
         simula_modo(delay_ms, false)
+    }
+
+    #[test]
+    fn modo_tons_estavel_com_adaptacao_no_maximo() {
+        // o usuário colocou Adaptação em 0,001 (10×) e Saída máx. em -3 dB: não pode oscilar
+        let rate = 16_000u32;
+        let p = AncParams { mode: "tons".into(), mu: 0.001, max_out_db: -3.0, ..AncParams::default() };
+        let ctl = AncControl::new(&p, true);
+        ctl.set_tones(&[60.0, 120.0, 180.0]);
+        let mut anc = Anc::new(rate, &p);
+        let delay = (0.270 * rate as f32) as usize;
+        let mut s_true = vec![0.0f32; delay + 8];
+        s_true[delay] = 0.7;
+        s_true[delay + 1] = 0.35;
+        let mut ytrue = Delay::new(s_true.len());
+        let mut rng = Rng::new(9);
+        ctl.calibrate.store(true, Ordering::Relaxed);
+        let tau = std::f32::consts::TAU;
+        let mut last = None;
+        for n in 0..rate as usize * 60 {
+            if n % 256 == 0 {
+                anc.update_controls(&ctl);
+                if anc.phase == Phase::CalWait {
+                    let r = anc.cal_rx.recv().unwrap();
+                    anc.finish_calibration(r);
+                }
+            }
+            let t = n as f32 / rate as f32;
+            let d = 0.05 * (tau * 60.0 * t).sin() + 0.03 * (tau * 120.0 * t).sin() + 0.02 * (tau * 180.0 * t).sin() + 0.005 * rng.next_f32();
+            let y = anc.process(d + dot(&s_true, ytrue.window()));
+            ytrue.push(y);
+            if let Some(s) = anc.take_status() {
+                last = Some(s);
+            }
+        }
+        let s = last.unwrap();
+        println!("{s:?}");
+        assert_eq!(s.state, "cancelando");
+        assert!(s.attenuation_db.unwrap() > 10.0, "{:?}", s.attenuation_db);
     }
 
     #[test]
