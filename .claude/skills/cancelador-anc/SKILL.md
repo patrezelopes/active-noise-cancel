@@ -19,13 +19,17 @@ sai por `try_lock`. Nada de alocação, lock bloqueante ou IO nos callbacks.
 
 ## Algoritmo (`src/anc.rs`)
 FxLMS de realimentação com IMC, um microfone: `d̂ = e − ŝ*y`, `y = w*d̂`, `w −= μ·e·x'/‖x'‖²`.
-- Calibração (só quando o usuário pede): 0,5 s de silêncio + 8 s de ruído branco em `calib_level_db`;
-  NLMS identifica `ŝ` (2048 taps = 128 ms, cobre a latência). Latência = pico de |ŝ|.
+- Calibração (só quando o usuário pede): 0,5 s de silêncio + 6 s de ruído branco em `calib_level_db`,
+  gravados; numa thread à parte, correlação cruzada por FFT acha a latência (até 500 ms) e NLMS offline
+  (4 passadas) ajusta um FIR de 512 taps em volta dela. Qualidade < 3 dB → recusada com aviso.
+- Primeiro teste real (2026-12-03, HDMI + SoloCast): a versão antiga (janela de 128 ms) calibrou com
+  qualidade -0,1 dB, divergiu 11 vezes e só tocou o mic filtrado ("feedback"). Por isso existem a
+  recusa de calibração, a pausa quando piora (> 1,5 dB por 3 s) e a invalidação em underrun.
 - Ligar: 2 s medindo o ruído (baseline, saída muda) → cancela; atenuação = baseline − mic atual.
 - Guard: >5% de amostras saturando em 0,25 s ou NaN → zera `w`, μ pela metade, `resets += 1`.
 - `ŝ` vale só na sessão: reiniciar o programa ou trocar dispositivo (`invalidate`) exige recalibrar.
 - Teste `anc::tests::cancela_zumbido_simulado`: zumbido 60/120/180 Hz, latência 40 ms → mede 40,06 ms
-  e atenua ~10 dB. Mudou o algoritmo? Rode e compare.
+  e atenua ~6 dB; `mede_latencia_grande_como_hdmi` cobre 180 ms. Mudou o algoritmo? Rode e compare.
 
 ## Limites físicos
 Ver skill `fisica-do-ruido`: funciona em grave/periódico, numa zona pequena em volta do microfone;

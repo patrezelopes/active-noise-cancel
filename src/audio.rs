@@ -22,7 +22,7 @@ use crate::shared::Shared;
 /// em graves, e o YAMNet trabalha a 16 kHz.
 pub const RATE: u32 = 16_000;
 /// Folga entre o microfone e o cancelador (amostras), contra underruns.
-const PREFILL: usize = 512;
+const PREFILL: usize = 1024;
 
 pub struct Streams {
     _input: Stream,
@@ -147,15 +147,22 @@ where
         move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
             anc.update_controls(&shared.anc);
             for frame in data.chunks_mut(ch) {
-                let m = mic.try_pop().unwrap_or_else(|| {
-                    underruns.fetch_add(1, Ordering::Relaxed);
-                    0.0
-                });
+                let m = match mic.try_pop() {
+                    Some(m) => m,
+                    None => {
+                        underruns.fetch_add(1, Ordering::Relaxed);
+                        anc.on_underrun();
+                        0.0
+                    }
+                };
                 frame.fill(T::from_sample(anc.process(m)));
             }
             if let Some(st) = anc.take_status() {
                 shared.anc.out_db.store(st.out_db.to_bits(), Ordering::Relaxed);
                 if let Ok(mut g) = shared.status.try_lock() {
+                    if st.note.is_some() {
+                        g.last_error = st.note.clone();
+                    }
                     g.anc = st;
                     g.audio_underruns = underruns.load(Ordering::Relaxed);
                 }

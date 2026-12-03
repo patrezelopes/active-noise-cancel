@@ -74,7 +74,10 @@ systemctl --user enable --now mascarador
   - o anti-ruído é `y = w*d̂`;
   - `w` se adapta por NLMS com a referência filtrada por `ŝ`.
 
-  `ŝ` (2048 coeficientes, 128 ms) é medido na calibração. Se o filtro divergir,
+  Na calibração, a latência é medida por correlação cruzada (até 500 ms) e `ŝ`
+  vira um FIR de 512 coeficientes em volta desse atraso. Calibração que explica
+  menos de 3 dB do microfone é recusada; se o cancelamento piorar o microfone por
+  3 s, ou o áudio perder amostras, ele pausa e pede nova calibração. Se o filtro divergir,
   ele é zerado e o passo de adaptação cai pela metade (`resets` no painel). A
   saída é limitada em `anc.max_out_db`.
 - **Detecção (informativa):** latido por energia em 400 Hz–4 kHz acima de um
