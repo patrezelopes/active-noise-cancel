@@ -28,14 +28,14 @@ use crate::config::AncParams;
 use crate::dsp::{axpy, db_to_lin, dot, power_db, Delay, Lowpass4, Rng};
 
 const CAL_SETTLE_S: f32 = 0.5;
-const CAL_S: f32 = 6.0;
+const CAL_S: f32 = 10.0;
 const BASELINE_S: f32 = 2.0;
 /// Maior latência alto-falante→microfone aceita (s).
 const MAX_LAG_S: f32 = 1.0;
 /// Coeficientes do modelo em volta do atraso medido.
-const FIR_LEN: usize = 512;
+const FIR_LEN: usize = 4096;
 /// Quantas amostras do FIR ficam antes do pico da correlação.
-const FIR_PRE: usize = 64;
+const FIR_PRE: usize = 32;
 /// Pausa o cancelamento se ele piorar o microfone por mais que isto (dB) durante `WORSE_S`.
 const WORSE_DB: f32 = 1.5;
 const WORSE_S: f32 = 3.0;
@@ -145,7 +145,7 @@ struct CalJob {
 
 struct CalResult {
     job: CalJob,
-    model: Option<(usize, Vec<f32>, f32, f32)>, // (offset, fir, qualidade dB, latência ms)
+    model: Option<(usize, Vec<f32>, f32, f32, usize)>, // (offset, fir, qualidade dB, latência ms, comprimento)
     note: Option<String>,
 }
 
@@ -159,6 +159,8 @@ pub struct Anc {
     /// Modelo do caminho: FIR de `FIR_LEN` coeficientes começando em `s_off` amostras de atraso.
     s_off: usize,
     s_fir: Vec<f32>,
+    /// Coeficientes efetivamente usados de `s_fir`.
+    s_len: usize,
     w: Vec<f32>,
     yhist: Delay,
     xhist: Delay,
@@ -233,6 +235,7 @@ impl Anc {
             phase_len: u64::MAX,
             s_off: 0,
             s_fir: vec![0.0; FIR_LEN],
+            s_len: FIR_LEN,
             w: vec![0.0; p.ctrl_taps],
             yhist: Delay::new(hist),
             xhist: Delay::new(hist.max(p.ctrl_taps)),
@@ -369,7 +372,8 @@ impl Anc {
         self.cal_out = r.job.out;
         self.cal_mic = r.job.mic;
         match r.model {
-            Some((off, fir, q, lat)) => {
+            Some((off, fir, q, lat, len)) => {
+                self.s_len = len;
                 self.s_off = off;
                 self.s_fir.copy_from_slice(&fir);
                 self.calib_db = Some(q);
@@ -465,7 +469,7 @@ impl Anc {
 
     #[inline]
     fn path(&self, hist: &Delay) -> f32 {
-        dot(&self.s_fir, &hist.window()[self.s_off..self.s_off + FIR_LEN])
+        dot(&self.s_fir[..self.s_len], &hist.window()[self.s_off..self.s_off + self.s_len])
     }
 
     fn anc_step(&mut self, mic: f32) -> f32 {
@@ -625,7 +629,7 @@ fn identify(job: CalJob, max_lag: usize) -> CalResult {
     let u: Vec<f32> = (0..n).map(|i| if i >= start { out[i - 1 - off] } else { 0.0 }).collect();
     // estima nos primeiros 2/3 e mede a qualidade no último 1/3 (dados que o ajuste não viu)
     let split = start + (n - start) * 2 / 3;
-    let seg = FIR_LEN * 8;
+    let seg = FIR_LEN * 4;
     let win: Vec<f32> = (0..seg).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / seg as f32).cos()).collect();
     let fwd_s = planner.plan_fft_forward(seg);
     let inv_s = planner.plan_fft_inverse(seg);
@@ -648,19 +652,51 @@ fn identify(job: CalJob, max_lag: usize) -> CalResult {
     inv_s.process(&mut h);
     let fir: Vec<f32> = (0..FIR_LEN).map(|j| h[j].re / seg as f32).collect();
 
-    let mut x = vec![0.0f32; FIR_LEN];
-    let (mut err_pow, mut ref_pow) = (0f64, 0f64);
-    for i in split.max(start + FIR_LEN)..n {
-        for (j, xj) in x.iter_mut().enumerate() {
-            *xj = u[i - j];
+    // qualidade em dados não vistos, com o modelo truncado em 32, 128 e 256 ms (diagnóstico de reverberação)
+    let eval = |len: usize| -> f32 {
+        let (mut err_pow, mut ref_pow) = (0f64, 0f64);
+        for i in split.max(start + FIR_LEN)..n {
+            let est = dot(&fir[..len], &u[i + 1 - len..=i].iter().rev().copied().collect::<Vec<f32>>());
+            let e = mic[i] - est;
+            err_pow += (e as f64).powi(2);
+            ref_pow += (mic[i] as f64).powi(2);
         }
-        let e = mic[i] - dot(&fir, &x);
-        err_pow += (e as f64).powi(2);
-        ref_pow += (mic[i] as f64).powi(2);
-    }
-    let quality = (10.0 * (ref_pow / err_pow.max(1e-20)).log10()) as f32;
+        (10.0 * (ref_pow / err_pow.max(1e-20)).log10()) as f32
+    };
+    let q_by_len: Vec<(usize, f32)> = [FIR_LEN / 8, FIR_LEN / 2, FIR_LEN].iter().map(|&l| (l, eval(l))).collect();
+    // deriva: atraso medido no primeiro e no último terço da gravação
+    let mut lag_in = |a0: usize, a1: usize| -> usize {
+        let len = a1 - a0;
+        let size = (len + max_lag).next_power_of_two();
+        let f = planner.plan_fft_forward(size);
+        let iv = planner.plan_fft_inverse(size);
+        let mut p: Vec<Complex<f32>> = (0..size).map(|i| Complex::new(if i < len { mic[a0 + i] } else { 0.0 }, 0.0)).collect();
+        let mut q: Vec<Complex<f32>> = (0..size).map(|i| Complex::new(if i < len { out[a0 + i] } else { 0.0 }, 0.0)).collect();
+        f.process(&mut p);
+        f.process(&mut q);
+        for (x, y) in p.iter_mut().zip(&q) {
+            *x *= y.conj();
+        }
+        iv.process(&mut p);
+        (1..=max_lag.min(len - 1)).max_by(|&a, &b| p[a].re.abs().total_cmp(&p[b].re.abs())).unwrap_or(1)
+    };
+    let third = n / 3;
+    let drift = lag_in(2 * third, n) as i64 - lag_in(0, third) as i64;
     let rate_hz = (max_lag as f32) / MAX_LAG_S;
+    let diag2 = format!(
+        "modelo com {}: {}; atraso mudou {} amostras ({:.1} ms) entre o início e o fim",
+        q_by_len.iter().map(|(l, _)| format!("{:.0} ms", *l as f32 * 1000.0 / rate_hz)).collect::<Vec<_>>().join("/"),
+        q_by_len.iter().map(|(_, q)| format!("{q:.1} dB")).collect::<Vec<_>>().join("/"),
+        drift,
+        drift as f32 * 1000.0 / rate_hz
+    );
+    // o mais curto que fique a menos de 0,5 dB do melhor
+    let best = q_by_len.iter().map(|x| x.1).fold(f32::MIN, f32::max);
+    let (s_len, quality) = *q_by_len.iter().find(|x| x.1 >= best - 0.5).unwrap();
+    let mut fir = fir;
+    fir[s_len..].fill(0.0);
     let latency_ms = lag as f32 * 1000.0 / rate_hz;
+    let diag = format!("{diag}; {diag2}");
     let min_db = job.min_db;
     let rise_db = 10.0 * (mic_pow / job.quiet_pow.max(1e-20)).log10() as f32;
     if rise_db < 3.0 {
@@ -679,7 +715,7 @@ fn identify(job: CalJob, max_lag: usize) -> CalResult {
     }
     CalResult {
         job,
-        model: Some((off, fir, quality, latency_ms)),
+        model: Some((off, fir, quality, latency_ms, s_len)),
         note: Some(format!("calibrado: latência {latency_ms:.0} ms, modelo do caminho {quality:.1} dB ({diag})")),
     }
 }
@@ -759,7 +795,7 @@ mod tests {
         let mut rng = Rng::new(7);
         ctl.calibrate.store(true, Ordering::Relaxed);
         let mut note = None;
-        for n in 0..rate as usize * 10 {
+        for n in 0..rate as usize * 14 {
             if n % 256 == 0 {
                 anc.update_controls(&ctl);
                 if anc.phase == Phase::CalWait {
@@ -773,7 +809,7 @@ mod tests {
                     println!("nota: {:?}", s.note);
                     note = s.note.clone();
                 }
-                if n > rate as usize * 8 {
+                if n > rate as usize * 12 {
                     assert!(!s.calibrated);
                 }
             }
