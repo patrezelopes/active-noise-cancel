@@ -445,6 +445,21 @@
       </section>
     </div>
 
+    <!-- 4b. Espectro fino dos graves -->
+    <div class="col-12">
+      <section class="card" aria-labelledby="h-fine">
+        <div class="card-header d-flex flex-wrap align-items-center gap-2">
+          <h2 class="mb-0 me-auto" id="h-fine"><i class="bi bi-graph-up me-1" aria-hidden="true"></i>Espectro fino · graves</h2>
+          <span class="small text-body-secondary" id="fine-sub">30 Hz – 1,5 kHz · resolução 0,24 Hz · média de ~4 s · dB relativos</span>
+        </div>
+        <div class="card-body">
+          <canvas id="fine" style="display:block;width:100%;height:220px" role="img" aria-label="Espectro fino do microfone de 30 Hz a 1,5 kHz, com os tons detectados marcados"></canvas>
+          <canvas id="fall" class="mt-2" style="display:block;width:100%;height:140px" role="img" aria-label="Cascata: espectro dos últimos dois minutos; tons estáveis aparecem como linhas verticais"></canvas>
+          <p class="small text-body-secondary mt-2 mb-0">Picos estreitos são tons (ar-condicionado, motores); as linhas tracejadas marcam os tons detectados e a Faixa do cancelador. Na cascata, cada linha é uma medição a cada 2 s (a mais nova em cima): um tom estável vira uma linha vertical, e ao ligar o cancelamento ela deve enfraquecer.</p>
+        </div>
+      </section>
+    </div>
+
     <!-- 5. Cancelador (mixer) -->
     <div class="col-xxl-7">
       <section class="card h-100" aria-labelledby="h-mixer">
@@ -462,6 +477,14 @@
               <div class="small text-body-secondary" id="att-big-sub">—</div>
             </div>
             <p class="strip-sub text-start mb-0 px-1">Funciona melhor em sons graves e repetitivos, perto do microfone: posicione o microfone onde fica a sua cabeça.</p>
+            <div class="well p-2" role="group" aria-labelledby="tones-cap">
+              <div class="lcd-cap mb-1" id="tones-cap">TONS DETECTADOS</div>
+              <table class="table table-sm mb-1 small">
+                <thead><tr><th scope="col">Tom</th><th scope="col" class="text-end">Redução</th><th scope="col" class="text-end">Situação</th></tr></thead>
+                <tbody id="tones-body"><tr><td colspan="3" class="text-body-secondary">nenhum tom estável ainda</td></tr></tbody>
+              </table>
+              <div class="small text-body-secondary" id="tones-note">Tons constantes do ar-condicionado ou de motores. Só os abaixo da Faixa são cancelados.</div>
+            </div>
           </div>
 
           <div class="strip strip-master">
@@ -1097,6 +1120,108 @@ function drawSpectrum(s) {
   }
 }
 
+// ------------------------------------------------------------------ espectro fino
+const FINE_ROWS = 60;      // 60 × 2 s = 2 min de cascata
+let fine = null, fineRows = [], fineLast = 0;
+async function pollSpectrum() {
+  try {
+    const sp = await api('/api/spectrum');
+    if (!sp || !sp.freqs || !sp.freqs.length || sp.updated_ms === fineLast) return;
+    fineLast = sp.updated_ms;
+    fine = sp;
+    fineRows.unshift(sp.db.slice());
+    if (fineRows.length > FINE_ROWS) fineRows.length = FINE_ROWS;
+    drawFine();
+  } catch { /* sem conexão: o aviso geral já aparece */ }
+}
+function fineScale() {
+  // faixa de dB pelos dados recentes: do 10º percentil ao máximo, com folga
+  const all = fineRows.flat().filter((v) => isFinite(v) && v > -200).sort((a, b) => a - b);
+  if (!all.length) return [-100, -40];
+  const lo = all[Math.floor(all.length * 0.1)] - 6, hi = all[all.length - 1] + 4;
+  return [lo, Math.max(hi, lo + 30)];
+}
+function drawFine() {
+  if (!fine) return;
+  const f = fine.freqs, d = fine.db, n = Math.min(f.length, d.length);
+  const [LO, HI] = fineScale();
+  const padL = 34, padB = 16;
+  // --- curva ---
+  {
+    const { g, w, h } = ctx2d($('#fine'));
+    const pw = w - padL, ph = h - padB;
+    const lo = f[0], hi = f[n - 1];
+    const fx = (hz) => padL + pw * Math.log(hz / lo) / Math.log(hi / lo);
+    const y = (v) => ph - clamp((v - LO) / (HI - LO), 0, 1) * ph;
+    g.font = '10px system-ui, sans-serif'; g.lineWidth = 1;
+    g.strokeStyle = COL.grid; g.fillStyle = COL.muted; g.textAlign = 'right'; g.textBaseline = 'middle';
+    for (let v = Math.ceil(LO / 10) * 10; v <= HI; v += 10) {
+      const gy = Math.round(y(v)) + 0.5;
+      g.beginPath(); g.moveTo(padL, gy); g.lineTo(w, gy); g.stroke();
+      g.fillText(String(v), padL - 4, gy);
+    }
+    g.textAlign = 'center'; g.textBaseline = 'bottom';
+    for (const hz of [50, 100, 200, 300, 500, 1000, 1500]) {
+      const gx = Math.round(fx(hz)) + 0.5;
+      g.beginPath(); g.moveTo(gx, 0); g.lineTo(gx, ph); g.stroke();
+      g.fillText(hz >= 1000 ? num(hz / 1000, 1) + 'k' : String(hz), gx, h);
+    }
+    // faixa do cancelador (abaixo dela é cancelado)
+    const band = (cfg && cfg.anc && cfg.anc.band_hz) || fine.band_hz;
+    if (band >= lo && band <= hi) {
+      g.fillStyle = rgba(COL.accentRgb, 0.06);
+      g.fillRect(padL, 0, fx(band) - padL, ph);
+      g.strokeStyle = COL.accent; g.setLineDash([4, 4]);
+      g.beginPath(); g.moveTo(fx(band), 0); g.lineTo(fx(band), ph); g.stroke(); g.setLineDash([]);
+      g.fillStyle = COL.accent; g.textAlign = 'left'; g.textBaseline = 'top';
+      g.fillText('faixa', fx(band) + 4, 2);
+    }
+    // espectro
+    g.strokeStyle = COL.text; g.lineWidth = 1.25; g.beginPath();
+    for (let i = 0; i < n; i++) { const px = fx(f[i]), py = y(d[i]); i ? g.lineTo(px, py) : g.moveTo(px, py); }
+    g.stroke();
+    // tons detectados
+    g.font = '10px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top';
+    for (const hz of fine.tones_hz || []) {
+      if (hz < lo || hz > hi) continue;
+      const tx = Math.round(fx(hz)) + 0.5;
+      g.strokeStyle = COL.muted; g.setLineDash([2, 3]);
+      g.beginPath(); g.moveTo(tx, 12); g.lineTo(tx, ph); g.stroke(); g.setLineDash([]);
+      g.fillStyle = COL.text; g.fillText(num(hz, 1), tx, 0);
+    }
+  }
+  // --- cascata ---
+  {
+    const cv = $('#fall');
+    const { g, w, h } = ctx2d(cv);
+    const pw = w - padL;
+    const rows = fineRows.length;
+    if (!rows) return;
+    const img = new ImageData(n, FINE_ROWS);
+    const bg = [22, 24, 27], fg = (COL.text.match(/\w\w/g) || ['dd', 'e0', 'e4']).map((x) => parseInt(x, 16));
+    for (let r = 0; r < FINE_ROWS; r++) {
+      const row = fineRows[r];
+      for (let i = 0; i < n; i++) {
+        const t = row ? clamp((row[i] - LO) / (HI - LO), 0, 1) ** 1.6 : 0;
+        const k = (r * n + i) * 4;
+        img.data[k] = bg[0] + (fg[0] - bg[0]) * t;
+        img.data[k + 1] = bg[1] + (fg[1] - bg[1]) * t;
+        img.data[k + 2] = bg[2] + (fg[2] - bg[2]) * t;
+        img.data[k + 3] = 255;
+      }
+    }
+    const off = document.createElement('canvas');
+    off.width = n; off.height = FINE_ROWS;
+    off.getContext('2d').putImageData(img, 0, 0);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(off, padL, 0, pw, h);
+    g.fillStyle = COL.muted; g.font = '10px system-ui, sans-serif'; g.textAlign = 'right'; g.textBaseline = 'top';
+    g.fillText('agora', padL - 4, 0);
+    g.textBaseline = 'bottom';
+    g.fillText('−2 min', padL - 4, h);
+  }
+}
+
 // ------------------------------------------------------------------ classificador
 function buildClassifier() {
   $('#cls-list').innerHTML = CATS.map((c) => `
@@ -1183,6 +1308,25 @@ const ANC_STATE = {
   cancelando:     { text: 'cancelando',     cls: 'text-success',        tag: 'tag-ok' },
 };
 let lastClipsSaved = null, wasCalibrating = false;
+// Quadro "Tons detectados": frequência, redução atual e se está dentro da faixa do cancelador.
+function renderTones(s, a, cancelling) {
+  const band = (cfg && cfg.anc && cfg.anc.band_hz) || 1000;
+  const fromAnc = Array.isArray(a.tones) ? a.tones : [];
+  const list = fromAnc.length ? fromAnc : (s.tones_hz || []).map((hz) => [hz, null]);
+  const body = $('#tones-body');
+  if (!list.length) {
+    body.innerHTML = '<tr><td colspan="3" class="text-body-secondary">nenhum tom estável ainda</td></tr>';
+    return;
+  }
+  body.innerHTML = list.map(([hz, x]) => {
+    const inBand = hz <= band;
+    const red = !inBand ? '—' : (cancelling && x != null ? attText(x) : '—');
+    const redCls = cancelling && inBand && x != null ? (x > 0 ? 'text-success' : 'text-danger') : 'text-body-secondary';
+    const sit = !inBand ? 'fora da faixa' : (cancelling ? 'cancelando' : 'pronto');
+    return `<tr><td class="num">${esc(num(hz, 1))} Hz</td><td class="text-end num ${redCls}">${esc(red)}</td>`
+      + `<td class="text-end text-body-secondary">${sit}</td></tr>`;
+  }).join('');
+}
 function renderStatus(s) {
   const a = s.anc || {};
   const st = ANC_STATE[a.state] || { text: a.state || '—', cls: '', tag: '' };
@@ -1205,6 +1349,7 @@ function renderStatus(s) {
   $('#att-big-sub').textContent = cancelling
     ? (att == null ? 'medindo…' : 'no ruído captado pelo microfone')
     : (busy ? st.text + prog : 'cancelamento ' + st.text);
+  renderTones(s, a, cancelling);
   $('#lcd-sub').textContent = (a.latency_ms != null ? `latência ${num(a.latency_ms, 1)} ms` : 'sem medida do caminho')
     + (s.sample_rate ? ` · ${num(s.sample_rate / 1000, 0)} kHz` : '');
 
@@ -1441,7 +1586,9 @@ async function loadConfig() {
   loadClips();
   poll();
   setInterval(poll, 250);
-  window.addEventListener('resize', () => { if (last) { drawSpectrum(last); drawTimeline(); } });
+  pollSpectrum();
+  setInterval(pollSpectrum, 2000);
+  window.addEventListener('resize', () => { if (last) { drawSpectrum(last); drawTimeline(); } drawFine(); });
 })();
 </script>
 </body>

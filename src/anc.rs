@@ -656,7 +656,8 @@ impl Anc {
         let leak = 1.0 - self.leak;
         let mut y = 0.0;
         let run_s = self.run_s;
-        for t in self.tones.iter_mut().filter(|t| t.hz > 0.0 && t.g > 1e-6) {
+        let band = self.band_hz;
+        for t in self.tones.iter_mut().filter(|t| t.hz > 0.0 && t.hz <= band && t.g > 1e-6) {
             let (s, c) = t.phase.sin_cos();
             t.dc += (e * c - t.dc) * k;
             t.ds += (e * s - t.ds) * k;
@@ -731,7 +732,8 @@ impl Anc {
             let now = t.dc * t.dc + t.ds * t.ds;
             (t.base_pow > 0.0).then(|| power_db(t.base_pow) - power_db(now))
         };
-        let active: Vec<&Tone> = self.tones.iter().filter(|t| t.hz > 0.0).collect();
+        let band = self.band_hz;
+        let active: Vec<&Tone> = self.tones.iter().filter(|t| t.hz > 0.0 && t.hz <= band).collect();
         let attenuation_db = match (self.phase, self.baseline_power) {
             (Phase::Run, _) if self.tonal => {
                 let base: f32 = active.iter().map(|t| t.base_pow).sum();
@@ -741,8 +743,12 @@ impl Anc {
             (Phase::Run, Some(b)) => Some(power_db(b as f32) - power_db(pb as f32)),
             _ => None,
         };
-        let tones: Vec<(f32, Option<f32>)> =
-            active.iter().map(|t| (t.hz, if self.phase == Phase::Run { tone_att(t) } else { None })).collect();
+        let tones: Vec<(f32, Option<f32>)> = self
+            .tones
+            .iter()
+            .filter(|t| t.hz > 0.0)
+            .map(|t| (t.hz, if self.phase == Phase::Run && t.hz <= band { tone_att(t) } else { None }))
+            .collect();
         // segurança: se está piorando o microfone, pausa e pede nova calibração
         if self.phase == Phase::Run {
             self.run_s += window as f32 / self.rate as f32;
@@ -750,7 +756,7 @@ impl Anc {
         if self.tonal && self.phase == Phase::Run && self.run_s > WORSE_GRACE_S {
             let dt = window as f32 / self.rate as f32;
             let run_s = self.run_s;
-            for t in self.tones.iter_mut().filter(|t| t.hz > 0.0 && t.base_pow > 0.0 && run_s >= t.off_until) {
+            for t in self.tones.iter_mut().filter(|t| t.hz > 0.0 && t.hz <= band && t.base_pow > 0.0 && run_s >= t.off_until) {
                 let att = power_db(t.base_pow) - power_db(t.dc * t.dc + t.ds * t.ds);
                 t.worse_s = if att < -WORSE_DB { t.worse_s + dt } else { 0.0 };
                 if t.worse_s >= WORSE_S {

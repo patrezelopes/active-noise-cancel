@@ -62,11 +62,24 @@ pub struct Status {
     pub tones_hz: Vec<f32>,
 }
 
+/// Espectro fino dos graves (GET /api/spectrum), atualizado a cada ~2 s.
+#[derive(Clone, Debug, Serialize, Default)]
+pub struct FineSpectrum {
+    pub updated_ms: u64,
+    /// Centro de cada ponto (Hz, escala log de 30 Hz a 1,5 kHz).
+    pub freqs: Vec<f32>,
+    /// Nível de cada ponto (dB, média de ~4 s; máximo dos bins do trecho).
+    pub db: Vec<f32>,
+    pub tones_hz: Vec<f32>,
+    pub band_hz: f32,
+}
+
 pub struct Shared {
     pub config: Mutex<Config>,
     pub config_path: PathBuf,
     pub clips_dir: PathBuf,
     pub status: Mutex<Status>,
+    pub spectrum: Mutex<FineSpectrum>,
     /// Controles do cancelador, lidos sem locks pelo callback de saída.
     pub anc: AncControl,
     pub cmd_tx: Mutex<Sender<Command>>,
@@ -109,6 +122,7 @@ mod tests {
             config_path: PathBuf::new(),
             clips_dir: PathBuf::new(),
             status: Mutex::new(Status::default()),
+            spectrum: Mutex::new(FineSpectrum::default()),
             anc: AncControl::new(&Default::default(), false),
             cmd_tx: Mutex::new(tx),
         };

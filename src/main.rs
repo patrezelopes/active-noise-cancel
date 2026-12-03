@@ -66,6 +66,7 @@ fn main() -> Result<()> {
         config_path: config_path.clone(),
         clips_dir: clips_dir.clone(),
         status: Mutex::new(Status::default()),
+        spectrum: Mutex::new(Default::default()),
         anc: AncControl::new(&cfg_anc, cfg_enabled),
         cmd_tx: Mutex::new(cmd_tx),
     });

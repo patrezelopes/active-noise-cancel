@@ -17,7 +17,7 @@ use crate::classifier::{self, Block, ScoreRecord};
 use crate::clips::{ClipJob, ClipMeta};
 use crate::config::Config;
 use crate::dsp::power_db;
-use crate::shared::{Command, Event, Shared};
+use crate::shared::{Command, Event, FineSpectrum, Shared};
 use crate::yamnet::Resampler;
 
 const N: usize = 1024;
@@ -377,9 +377,10 @@ impl Analyzer {
             self.tone_spec.clear();
             self.tone_hist.clear();
             self.tone_t = self.t + 2.0;
-        } else if !busy && !self.shared.anc.running.load(Ordering::Relaxed) && self.t - self.tone_t >= TONE_EVERY_S && self.n_total as usize > TONE_N {
+        } else if self.t - self.tone_t >= TONE_EVERY_S && self.n_total as usize > TONE_N {
             self.tone_t = self.t;
-            self.detect_tones(cfg.anc.band_hz);
+            let running = self.shared.anc.running.load(Ordering::Relaxed);
+            self.detect_tones(cfg.anc.band_hz, !running);
         }
 
         // --- YAMNet: eventos informativos ---
@@ -412,7 +413,9 @@ impl Analyzer {
         self.publish_status(total, bands_db, rain_excess, &cfg);
     }
 
-    fn detect_tones(&mut self, band_hz: f32) {
+    /// Atualiza o espectro fino (sempre) e a lista de tons (`choose`: só com o cancelador parado,
+    /// porque cancelando os tons enfraquecem e sumiriam da detecção).
+    fn detect_tones(&mut self, band_hz: f32, choose: bool) {
         let h = self.hist.len() as u64;
         let start = self.n_total - TONE_N as u64;
         let mut buf: Vec<Complex<f32>> =
@@ -428,7 +431,15 @@ impl Analyzer {
             }
         }
         let bin_hz = self.rate as f32 / TONE_N as f32;
-        let found = find_tones(&self.tone_spec, bin_hz, band_hz.min(1500.0));
+        // publica a média (mais limpa que uma medição só)
+        let avg = std::mem::take(&mut self.tone_spec);
+        self.publish_spectrum(&avg, bin_hz, band_hz);
+        self.tone_spec = avg;
+        if !choose {
+            return;
+        }
+        // detecta até 1,5 kHz; o cancelador só trata os que estão abaixo da faixa
+        let found = find_tones(&self.tone_spec, bin_hz, 1500.0);
         self.tone_hist.push_back(found.clone());
         while self.tone_hist.len() > 4 {
             self.tone_hist.pop_front();
@@ -441,6 +452,30 @@ impl Analyzer {
             .filter(|f| self.tone_hist.iter().filter(|l| l.iter().any(|g| (g - f).abs() < 1.0)).count() >= 3)
             .collect();
         self.shared.anc.set_tones(&stable);
+    }
+
+    /// Espectro fino para o painel: `SPEC_POINTS` pontos em escala log de 30 Hz a 1,5 kHz,
+    /// cada um com o MÁXIMO dos bins do seu trecho (para os tons não sumirem na redução).
+    fn publish_spectrum(&self, spec: &[f32], bin_hz: f32, band_hz: f32) {
+        const SPEC_POINTS: usize = 480;
+        let (lo, hi) = (30f32, 1500f32);
+        let mut freqs = Vec::with_capacity(SPEC_POINTS);
+        let mut db = Vec::with_capacity(SPEC_POINTS);
+        for i in 0..SPEC_POINTS {
+            let f0 = lo * (hi / lo).powf(i as f32 / SPEC_POINTS as f32);
+            let f1 = lo * (hi / lo).powf((i + 1) as f32 / SPEC_POINTS as f32);
+            let a = (f0 / bin_hz) as usize;
+            let z = ((f1 / bin_hz) as usize).max(a + 1).min(spec.len());
+            freqs.push((f0 * f1).sqrt());
+            db.push(spec[a..z].iter().copied().fold(f32::MIN, f32::max));
+        }
+        *self.shared.spectrum.lock().unwrap() = FineSpectrum {
+            updated_ms: now_ms(),
+            freqs,
+            db,
+            tones_hz: self.shared.anc.tones(),
+            band_hz,
+        };
     }
 
     /// Registra no painel cada categoria que o YAMNet passa a ouvir (score ≥ 0,5).

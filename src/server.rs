@@ -28,6 +28,7 @@ pub async fn serve(shared: Arc<Shared>, port: u16) -> Result<()> {
         .route("/vendor/fonts/bootstrap-icons.woff2", get(vendor_icons_woff2))
         .route("/vendor/fonts/bootstrap-icons.woff", get(vendor_icons_woff))
         .route("/api/status", get(status))
+        .route("/api/spectrum", get(spectrum))
         .route("/api/config", get(get_config).put(put_config))
         .route("/api/devices", get(get_devices))
         .route("/api/calibrate", post(calibrate))
@@ -86,6 +87,10 @@ async fn vendor_icons_woff() -> Response {
 
 async fn status(State(s): St) -> Json<Status> {
     Json(s.status.lock().unwrap().clone())
+}
+
+async fn spectrum(State(s): St) -> Json<crate::shared::FineSpectrum> {
+    Json(s.spectrum.lock().unwrap().clone())
 }
 
 async fn get_config(State(s): St) -> Json<Config> {
