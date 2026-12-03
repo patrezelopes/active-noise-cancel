@@ -1,0 +1,15 @@
+[package]
+name = "anc"
+version = "0.1.0"
+edition = "2021"
+description = "Cancelamento ativo de ruído (FxLMS de realimentação) em Rust"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+cpal = "0.15"
+ringbuf = "0.4"
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
