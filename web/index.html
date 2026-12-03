@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mascarador</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #ffffff; --text: #1d1d1b; --muted: #6b6a66; --line: #e4e2dc;
+    --accent: #2f6f5e; --accent-soft: #dcebe5; --warn: #a3541a; --warn-soft: #f6e6d8;
+    --bark: #b4462f; --rain: #2c62a8; --bar: #ecebe6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161715; --card: #1f201e; --text: #ecebe6; --muted: #9a9993; --line: #2f302d;
+      --accent: #6cc0a5; --accent-soft: #23352f; --warn: #e3a06b; --warn-soft: #3a2a1d;
+      --bark: #e2775f; --rain: #6d9fe0; --bar: #2a2b28;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 20px 64px; }
+  header { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 15px; margin: 0 0 14px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+  h3 { font-size: 14px; margin: 14px 0 6px; }
+  .pill { padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--bar); color: var(--muted); }
+  .pill.on { background: var(--accent-soft); color: var(--accent); }
+  .pill.cal { background: var(--warn-soft); color: var(--warn); }
+  .spacer { flex: 1; }
+  .devices { font-size: 13px; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+  .full { grid-column: 1 / -1; }
+  .meter { margin: 10px 0 14px; }
+  .meter .top { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .meter .top b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .track { position: relative; height: 10px; border-radius: 5px; background: var(--bar); overflow: hidden; }
+  .fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 5px; background: var(--accent); transition: width .12s linear; }
+  .tick { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); opacity: .5; }
+  .fill.bark { background: var(--bark); } .fill.rain { background: var(--rain); }
+  .events { display: flex; gap: 10px; margin-bottom: 6px; }
+  .ev { flex: 1; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .ev .name { font-weight: 600; }
+  .ev .sub { font-size: 12px; color: var(--muted); }
+  .ev.active.bark { border-color: var(--bark); box-shadow: inset 0 0 0 1px var(--bark); }
+  .ev.active.rain { border-color: var(--rain); box-shadow: inset 0 0 0 1px var(--rain); }
+  canvas { width: 100%; height: 140px; display: block; }
+  .row { display: grid; grid-template-columns: 1fr 140px 64px; gap: 10px; align-items: center; margin: 8px 0; }
+  .row label { font-size: 14px; }
+  .row small { display: block; color: var(--muted); font-size: 12px; }
+  .row output { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--text);
+           padding: 7px 14px; border-radius: 8px; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); color: var(--card); border-color: var(--accent); font-weight: 600; }
+  button.small { padding: 3px 9px; font-size: 12px; border-radius: 6px; }
+  button.sel { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  button.danger:hover { border-color: var(--bark); color: var(--bark); }
+  .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
+  .switch input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .note { font-size: 13px; color: var(--muted); margin: 6px 0 12px; }
+  .warnbox { background: var(--warn-soft); color: var(--warn); border-radius: 8px; padding: 10px 12px; font-size: 14px; margin-bottom: 12px; }
+  .colors { display: flex; gap: 8px; margin: 6px 0 4px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+  .chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--bar); }
+  .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td { padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: middle; }
+  td.when { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td audio { height: 32px; width: 220px; }
+  .labels { display: flex; gap: 4px; flex-wrap: wrap; }
+  .tag { font-size: 11px; padding: 1px 7px; border-radius: 4px; background: var(--bar); color: var(--muted); margin-right: 4px; }
+  .empty { color: var(--muted); padding: 16px 0; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Mascarador</h1>
+    <span id="state" class="pill">conectando…</span>
+    <span class="spacer"></span>
+    <span class="devices" id="devices"></span>
+    <label class="switch"><input type="checkbox" data-key="enabled"> Ligado</label>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Agora</h2>
+      <div class="events">
+        <div class="ev bark" id="ev-bark"><div class="name">Latido</div><div class="sub" id="bark-sub">—</div></div>
+        <div class="ev rain" id="ev-rain"><div class="name">Chuva</div><div class="sub" id="rain-sub">—</div></div>
+      </div>
+      <div class="meter">
+        <div class="top"><span>Volume do mascaramento</span><b id="gain-txt">—</b></div>
+        <div class="track"><div class="fill" id="gain-fill"></div><div class="tick" id="target-tick"></div></div>
+      </div>
+      <div class="meter">
+        <div class="top"><span>Latido: acima do fundo</span><b id="bark-txt">—</b></div>
+        <div class="track"><div class="fill bark" id="bark-fill"></div><div class="tick" id="bark-tick"></div></div>
+      </div>
+      <div class="meter">
+        <div class="top"><span>Chuva: acima do ambiente calmo</span><b id="rain-txt">—</b></div>
+        <div class="track"><div class="fill rain" id="rain-fill"></div><div class="tick" id="rain-tick"></div></div>
+      </div>
+      <canvas id="spec"></canvas>
+      <div class="note">Espectro do microfone (60 Hz → 12 kHz). A faixa escura é onde o detector procura latidos.</div>
+    </section>
+
+    <section class="card">
+      <h2>Calibração</h2>
+      <div id="cal-warn" class="warnbox" hidden>Ainda não calibrado. Sem calibração, a chuva não é detectada e o programa pode confundir o próprio ruído com barulho de fora.</div>
+      <p class="note">Faça num momento calmo, com os monitores no volume que vai usar. Leva ~12 s: mede 3 s de silêncio e depois toca 3 s de cada cor de ruído no <b>volume máximo</b> configurado. Refaça se mudar o volume físico dos monitores ou a posição do microfone.</p>
+      <button class="primary" id="btn-cal">Calibrar agora</button>
+      <p class="note" id="cal-info"></p>
+
+      <h2 style="margin-top:22px">Som do mascaramento</h2>
+      <div class="colors" id="colors">
+        <button data-color="rosa">Rosa</button>
+        <button data-color="marrom">Marrom</button>
+        <button data-color="branco">Branco</button>
+      </div>
+      <p class="note">Rosa cobre melhor latidos. Marrom é mais grave e confortável para chuva e para dormir. Branco é o mais "chiado".</p>
+    </section>
+
+    <section class="card">
+      <h2>Volume</h2>
+      <div class="row"><label>Fundo permanente<small>-60 = desligado quando está calmo</small></label><input type="range" data-key="min_db" min="-60" max="-20" step="1"><output data-out="min_db" data-unit=" dB"></output></div>
+      <div class="row"><label>Teto<small>nunca passa disso</small></label><input type="range" data-key="max_db" min="-50" max="-6" step="1"><output data-out="max_db" data-unit=" dB"></output></div>
+      <h3>Latido</h3>
+      <div class="row"><label>Sensibilidade<small>menor = dispara mais fácil</small></label><input type="range" data-key="bark_sensitivity_db" min="4" max="30" step="1"><output data-out="bark_sensitivity_db" data-unit=" dB"></output></div>
+      <div class="row"><label>Volume durante latido</label><input type="range" data-key="bark_level_db" min="-60" max="-6" step="1"><output data-out="bark_level_db" data-unit=" dB"></output></div>
+      <div class="row"><label>Manter por<small>após o último latido</small></label><input type="range" data-key="bark_hold_s" min="1" max="60" step="1"><output data-out="bark_hold_s" data-unit=" s"></output></div>
+      <h3>Chuva</h3>
+      <div class="row"><label>Limiar<small>dB acima do ambiente calmo</small></label><input type="range" data-key="rain_threshold_db" min="2" max="25" step="1"><output data-out="rain_threshold_db" data-unit=" dB"></output></div>
+      <div class="row"><label>Volume quando começa</label><input type="range" data-key="rain_level_db" min="-60" max="-6" step="1"><output data-out="rain_level_db" data-unit=" dB"></output></div>
+      <div class="row"><label>Acompanhar intensidade<small>dB a mais por dB de chuva</small></label><input type="range" data-key="rain_follow" min="0" max="2" step="0.1"><output data-out="rain_follow" data-unit="×"></output></div>
+      <h3>Resposta</h3>
+      <div class="row"><label>Subida</label><input type="range" data-key="attack_s" min="0.05" max="2" step="0.05"><output data-out="attack_s" data-unit=" s"></output></div>
+      <div class="row"><label>Descida<small>lenta = menos perceptível</small></label><input type="range" data-key="release_s" min="1" max="60" step="1"><output data-out="release_s" data-unit=" s"></output></div>
+    </section>
+
+    <section class="card">
+      <h2>Coleta para treino (fase 2)</h2>
+      <label class="switch"><input type="checkbox" data-key="recording"> Gravar amostras automaticamente</label>
+      <p class="note">Grava trechos curtos quando detecta latido ou chuva, e de vez em quando um trecho calmo (exemplo "normal"). Tudo fica só neste computador. Os trechos podem conter vozes da casa: rotule como "voz" ou apague.</p>
+      <div class="row"><label>Trecho "normal" a cada<small>0 = nunca</small></label><input type="range" data-key="background_every_min" min="0" max="120" step="5"><output data-out="background_every_min" data-unit=" min"></output></div>
+      <div class="row"><label>Espaço máximo<small>apaga as mais antigas sem rótulo</small></label><input type="range" data-key="max_storage_mb" min="100" max="10000" step="100"><output data-out="max_storage_mb" data-unit=" MB"></output></div>
+      <p class="note" id="store-info"></p>
+      <button id="btn-rec">Gravar os últimos 10 s</button>
+    </section>
+
+    <section class="card full">
+      <h2>Amostras</h2>
+      <p class="note">Ouça e confirme o rótulo. Rotular é o que transforma as gravações em dados de treino: quanto mais latidos, chuva e "normal" confirmados, melhor o modelo da fase 2.</p>
+      <div class="chips" id="counts"></div>
+      <div class="toolbar">
+        <select id="filter">
+          <option value="">Todas</option>
+          <option value="sem" selected>Sem rótulo</option>
+        </select>
+        <button id="btn-refresh">Atualizar</button>
+      </div>
+      <table><tbody id="clips"></tbody></table>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+let cfg = null, labels = [], saveTimer = null;
+
+// ---------------------------------------------------------------- config
+async function loadConfig() {
+  cfg = await (await fetch('/api/config')).json();
+  for (const el of $$('[data-key]')) {
+    const k = el.dataset.key;
+    if (el.type === 'checkbox') el.checked = !!cfg[k]; else el.value = cfg[k];
+  }
+  renderOutputs(); renderColors(); renderCal();
+}
+function renderOutputs() {
+  for (const o of $$('[data-out]')) {
+    const v = cfg[o.dataset.out];
+    o.textContent = (Number.isInteger(v) ? v : v.toFixed(o.dataset.out === 'rain_follow' ? 1 : 2)) + (o.dataset.unit || '');
+  }
+  const m = $$('[data-out="min_db"]')[0]; if (cfg.min_db <= -60) m.textContent = 'off';
+}
+function renderColors() {
+  for (const b of $$('#colors button')) b.classList.toggle('sel', b.dataset.color === cfg.color);
+}
+function renderCal() {
+  $('#cal-warn').hidden = !!cfg.calibration;
+  $('#cal-info').textContent = cfg.calibration
+    ? 'Última calibração: ' + new Date(cfg.calibration.created_ms).toLocaleString('pt-BR') : '';
+}
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    const r = await fetch('/api/config', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cfg) });
+    cfg = await r.json(); renderOutputs();
+  }, 350);
+}
+for (const el of $$('[data-key]')) {
+  el.addEventListener('input', () => {
+    cfg[el.dataset.key] = el.type === 'checkbox' ? el.checked : parseFloat(el.value);
+    renderOutputs(); scheduleSave();
+  });
+}
+for (const b of $$('#colors button')) b.onclick = () => { cfg.color = b.dataset.color; renderColors(); scheduleSave(); };
+$('#btn-cal').onclick = () => fetch('/api/calibrate', { method: 'POST' });
+$('#btn-rec').onclick = async () => { await fetch('/api/record', { method: 'POST' }); setTimeout(loadClips, 800); };
+
+// ---------------------------------------------------------------- status
+const pct = (v, lo, hi) => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100)) + '%';
+let wasCalibrating = false;
+async function poll() {
+  try {
+    const s = await (await fetch('/api/status')).json();
+    $('#devices').textContent = s.input_device ? `🎤 ${s.input_device}  →  🔈 ${s.output_device}` : '';
+    const st = $('#state');
+    if (s.calibrating) { st.textContent = 'calibrando: ' + s.calibrating; st.className = 'pill cal'; }
+    else if (!cfg.enabled) { st.textContent = 'desligado'; st.className = 'pill'; }
+    else if (s.gain_db > -90) { st.textContent = 'mascarando'; st.className = 'pill on'; }
+    else { st.textContent = 'em espera'; st.className = 'pill'; }
+    $('#btn-cal').disabled = !!s.calibrating;
+    if (wasCalibrating && !s.calibrating) loadConfig();
+    wasCalibrating = !!s.calibrating;
+
+    $('#gain-txt').textContent = s.gain_db > -90 ? s.gain_db.toFixed(1) + ' dBFS' : 'mudo';
+    $('#gain-fill').style.width = pct(s.gain_db, -70, 0);
+    $('#target-tick').style.left = pct(s.target_db, -70, 0);
+    $('#bark-txt').textContent = s.bark_score_db.toFixed(1) + ' dB';
+    $('#bark-fill').style.width = pct(s.bark_score_db, 0, 40);
+    $('#bark-tick').style.left = pct(cfg.bark_sensitivity_db, 0, 40);
+    $('#ev-bark').classList.toggle('active', s.bark_active);
+    $('#bark-sub').textContent = (s.bark_active ? 'detectado agora · ' : '') + `${s.bark_count} desde que abriu`;
+    const rx = s.rain_excess_db;
+    $('#rain-txt').textContent = rx == null ? 'precisa calibrar' : rx.toFixed(1) + ' dB';
+    $('#rain-fill').style.width = rx == null ? '0' : pct(rx, -5, 30);
+    $('#rain-tick').style.left = pct(cfg.rain_threshold_db, -5, 30);
+    $('#ev-rain').classList.toggle('active', s.rain_active);
+    $('#rain-sub').textContent = rx == null ? 'sem calibração' : (s.rain_active ? 'chovendo' : 'não detectada');
+    drawSpectrum(s);
+  } catch (e) {
+    $('#state').textContent = 'sem conexão com o programa'; $('#state').className = 'pill cal';
+  }
+}
+function drawSpectrum(s) {
+  const c = $('#spec'), dpr = devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w * dpr) { c.width = w * dpr; c.height = h * dpr; }
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const css = getComputedStyle(document.documentElement);
+  const n = s.bands_db.length; if (!n) return;
+  const bw = w / n;
+  s.bands_db.forEach((db, i) => {
+    const f = s.band_freqs[i], inBark = f >= 400 && f <= 4000;
+    const v = Math.max(0, Math.min(1, (db + 110) / 80));
+    g.fillStyle = css.getPropertyValue(inBark ? '--bark' : '--muted');
+    g.globalAlpha = inBark ? 0.85 : 0.45;
+    g.fillRect(i * bw + 1, h - v * h, bw - 2, v * h);
+  });
+  g.globalAlpha = 1;
+}
+
+// ---------------------------------------------------------------- amostras
+async function loadClips() {
+  const f = $('#filter').value;
+  const d = await (await fetch('/api/clips?label=' + encodeURIComponent(f))).json();
+  labels = d.labels;
+  if ($('#filter').options.length <= 2) {
+    for (const l of labels) $('#filter').add(new Option(l, l));
+  }
+  $('#counts').innerHTML = Object.entries(d.counts).map(([k, v]) => `<span class="chip">${k}: <b>${v}</b></span>`).join('')
+    || '<span class="chip">nenhuma amostra ainda</span>';
+  $('#store-info').textContent = `${d.total} amostras · ${d.storage_mb.toFixed(1)} MB em ${d.dir}`;
+  const tb = $('#clips');
+  if (!d.clips.length) { tb.innerHTML = '<tr><td class="empty">Nada aqui.</td></tr>'; return; }
+  tb.innerHTML = '';
+  for (const c of d.clips) {
+    const tr = document.createElement('tr');
+    const when = new Date(c.created_ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    tr.innerHTML = `
+      <td class="when">${when}<br><span class="tag">${c.duration_s.toFixed(1)} s</span></td>
+      <td>${c.triggers.map(t => `<span class="tag">${t}</span>`).join('')}
+          ${c.suggested ? `<br><small style="color:var(--muted)">sugerido: ${c.suggested}</small>` : ''}</td>
+      <td><audio controls preload="none" src="/api/clips/${c.id}/audio"></audio></td>
+      <td><div class="labels">${labels.map(l => `<button class="small${c.label === l ? ' sel' : ''}" data-l="${l}">${l}</button>`).join('')}</div></td>
+      <td><button class="small danger" data-del>apagar</button></td>`;
+    tr.querySelectorAll('[data-l]').forEach(b => b.onclick = async () => {
+      const l = c.label === b.dataset.l ? null : b.dataset.l;
+      await fetch(`/api/clips/${c.id}/label`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label: l }) });
+      c.label = l;
+      tr.querySelectorAll('[data-l]').forEach(x => x.classList.toggle('sel', x.dataset.l === l));
+      refreshCounts();
+    });
+    tr.querySelector('[data-del]').onclick = async () => { await fetch(`/api/clips/${c.id}`, { method: 'DELETE' }); tr.remove(); refreshCounts(); };
+    tb.appendChild(tr);
+  }
+}
+async function refreshCounts() {
+  const d = await (await fetch('/api/clips?limit=0')).json();
+  $('#counts').innerHTML = Object.entries(d.counts).map(([k, v]) => `<span class="chip">${k}: <b>${v}</b></span>`).join('');
+}
+$('#filter').onchange = loadClips;
+$('#btn-refresh').onclick = loadClips;
+
+loadConfig().then(() => { poll(); setInterval(poll, 250); loadClips(); });
+</script>
+</body>
+</html>
