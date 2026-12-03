@@ -7,85 +7,274 @@
 <link rel="stylesheet" href="/vendor/bootstrap.min.css">
 <link rel="stylesheet" href="/vendor/bootstrap-icons.min.css">
 <style>
-  /* Só o que é específico de áudio. O resto é Bootstrap padrão. */
-  .num { font-variant-numeric: tabular-nums; }
-  .touch { min-height: 44px; min-width: 44px; }
-  .lcd { min-width: 15rem; line-height: 1.2; }
-  .lcd .lcd-main { font-size: 1.35rem; }
+  /*
+   * Paleta 60-30-10.
+   *  60% grafite: fundos e superfícies (--m-bg, --m-surface, --m-raised, --m-border).
+   *  30% marfim: texto, ícones, bordas de controle, faders e knobs (--m-ivory, --m-ivory-2).
+   *  10% verde: só o que está ativo ou é a ação principal (--m-accent); texto sobre ele em grafite.
+   * Fora da regra, só em dados: âmbar = latido, azul = chuva. Vermelho só para gravar e apagar.
+   * Todos os hex ficam aqui; o HTML e o JS usam as variáveis.
+   */
+  :root[data-bs-theme=dark] {
+    --m-bg: #16181b;
+    --m-surface: #1d2024;
+    --m-strip: #21252a;
+    --m-raised: #24282d;
+    --m-hover: #2c3137;
+    --m-border: #30353b;
+    --m-ctl-border: #3a4047;
+    --m-ctl-border-hover: #4a5058;
+    --m-well: #0b0d0e;
 
-  /* linha do tempo */
-  .track { display: flex; border-bottom: 1px solid var(--bs-border-color); }
+    --m-ivory: #dde0e4;
+    --m-ivory-rgb: 221, 224, 228;
+    --m-ivory-2: #9aa1a9;
+    --m-ivory-2-rgb: 154, 161, 169;
+
+    --m-accent: #4cc38a;
+    --m-accent-rgb: 76, 195, 138;
+    --m-accent-hover: #5fd09a;
+    --m-accent-text: #7ee2a8;
+    --m-accent-soft: #1d3a2d;
+
+    --m-bark: #f0883e;
+    --m-bark-rgb: 240, 136, 62;
+    --m-bark-soft: #3b2412;
+    --m-rain: #58a6ff;
+    --m-rain-rgb: 88, 166, 255;
+    --m-rain-soft: #13263d;
+    --m-rec: #f2555a;
+    --m-rec-rgb: 242, 85, 90;
+    --m-rec-soft: #3a1c1e;
+
+    /* capa do fader (faixa clara no meio, como numa mesa) */
+    --m-cap-1: #5d646c;
+    --m-cap-2: #454b52;
+    --m-cap-line: #e9ecef;
+    --m-cap-3: #3b4046;
+    --m-cap-4: #2f3439;
+
+    /* Bootstrap */
+    --bs-body-bg: var(--m-bg);
+    --bs-body-bg-rgb: 22, 24, 27;
+    --bs-body-color: var(--m-ivory);
+    --bs-body-color-rgb: var(--m-ivory-rgb);
+    --bs-emphasis-color: #fff;
+    --bs-heading-color: var(--m-ivory);
+    --bs-secondary-color: var(--m-ivory-2);
+    --bs-secondary-color-rgb: var(--m-ivory-2-rgb);
+    --bs-secondary-bg: var(--m-raised);
+    --bs-secondary-bg-rgb: 36, 40, 45;
+    --bs-tertiary-bg: var(--m-surface);
+    --bs-tertiary-bg-rgb: 29, 32, 36;
+    --bs-border-color: var(--m-border);
+    --bs-border-color-translucent: rgba(var(--m-ivory-rgb), .1);
+    --bs-primary: var(--m-accent);
+    --bs-primary-rgb: var(--m-accent-rgb);
+    --bs-success: var(--m-accent);
+    --bs-success-rgb: var(--m-accent-rgb);
+    --bs-primary-text-emphasis: var(--m-accent-text);
+    --bs-success-text-emphasis: var(--m-accent-text);
+    --bs-secondary: var(--m-ivory-2);
+    --bs-secondary-rgb: var(--m-ivory-2-rgb);
+    --bs-warning: var(--m-bark);
+    --bs-warning-rgb: var(--m-bark-rgb);
+    --bs-info: var(--m-rain);
+    --bs-info-rgb: var(--m-rain-rgb);
+    --bs-danger: var(--m-rec);
+    --bs-danger-rgb: var(--m-rec-rgb);
+    --bs-link-color: var(--m-accent);
+    --bs-link-color-rgb: var(--m-accent-rgb);
+    --bs-link-hover-color: var(--m-accent-text);
+    --bs-link-hover-color-rgb: 126, 226, 168;
+    --bs-focus-ring-color: rgba(var(--m-accent-rgb), .4);
+    --bs-border-radius: .375rem;
+  }
+
+  /* ---------- componentes do Bootstrap na paleta ---------- */
+  .card { --bs-card-bg: var(--m-surface); --bs-card-cap-bg: var(--m-raised); --bs-card-border-color: var(--m-border); }
+  .card-header h2 { font-size: .75rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--m-ivory-2); }
+  .navbar.bg-body-tertiary { border-color: var(--m-border) !important; }
+  .modal { --bs-modal-bg: var(--m-surface); --bs-modal-border-color: var(--m-border); }
+  .toast { --bs-toast-bg: var(--m-raised); --bs-toast-color: var(--m-ivory); --bs-toast-border-color: var(--m-ctl-border); }
+  .list-group { --bs-list-group-bg: transparent; --bs-list-group-border-color: var(--m-border); }
+  .table { --bs-table-bg: transparent; --bs-table-hover-bg: var(--m-strip); --bs-table-hover-color: var(--m-ivory); --bs-table-border-color: var(--m-border); }
+  .progress { --bs-progress-bg: var(--m-well); --bs-progress-bar-bg: var(--m-accent); }
+  .alert-secondary { --bs-alert-bg: var(--m-raised); --bs-alert-color: var(--m-ivory); --bs-alert-border-color: var(--m-ctl-border); }
+  .form-select, .input-group-text { background-color: var(--m-raised); border-color: var(--m-ctl-border); color: var(--m-ivory); }
+  .input-group-text { color: var(--m-ivory-2); }
+  .form-check-input { background-color: var(--m-well); border-color: var(--m-ctl-border); }
+  .form-check-input:checked { background-color: var(--m-accent); border-color: var(--m-accent); }
+  .form-range::-webkit-slider-thumb { background-color: var(--m-ivory); }
+  .form-range::-moz-range-thumb { background-color: var(--m-ivory); }
+  .form-range::-webkit-slider-runnable-track { background-color: var(--m-well); }
+  .form-range::-moz-range-track { background-color: var(--m-well); }
+  .form-select:focus, .form-check-input:focus, .form-range:focus { box-shadow: none; border-color: var(--m-ctl-border); }
+  :focus-visible, .form-select:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 2px; }
+  .text-bg-success { color: var(--m-bg) !important; }
+
+  /* ---------- botões (só variáveis --bs-btn-*) ---------- */
+  .btn { --bs-btn-border-radius: 4px; --bs-btn-focus-box-shadow: none; }
+  /* neutro: transporte, ações secundárias */
+  .btn-surface {
+    --bs-btn-color: var(--m-ivory); --bs-btn-bg: var(--m-raised); --bs-btn-border-color: var(--m-ctl-border);
+    --bs-btn-hover-color: var(--m-ivory); --bs-btn-hover-bg: var(--m-hover); --bs-btn-hover-border-color: var(--m-ctl-border-hover);
+    --bs-btn-active-color: var(--m-ivory); --bs-btn-active-bg: var(--m-ctl-border); --bs-btn-active-border-color: var(--m-ctl-border-hover);
+    --bs-btn-disabled-color: var(--m-ivory-2); --bs-btn-disabled-bg: var(--m-raised); --bs-btn-disabled-border-color: var(--m-border);
+  }
+  /* destaque: ligado e ação principal */
+  .btn-primary, .btn-success {
+    --bs-btn-color: var(--m-bg); --bs-btn-bg: var(--m-accent); --bs-btn-border-color: var(--m-accent);
+    --bs-btn-hover-color: var(--m-bg); --bs-btn-hover-bg: var(--m-accent-hover); --bs-btn-hover-border-color: var(--m-accent-hover);
+    --bs-btn-active-color: var(--m-bg); --bs-btn-active-bg: var(--m-accent-text); --bs-btn-active-border-color: var(--m-accent-text);
+    --bs-btn-disabled-color: var(--m-bg); --bs-btn-disabled-bg: var(--m-accent); --bs-btn-disabled-border-color: var(--m-accent);
+    font-weight: 600;
+  }
+  /* apagar */
+  .btn-outline-danger {
+    --bs-btn-color: var(--m-rec); --bs-btn-bg: var(--m-raised); --bs-btn-border-color: var(--m-ctl-border);
+    --bs-btn-hover-color: var(--m-rec); --bs-btn-hover-bg: var(--m-rec-soft); --bs-btn-hover-border-color: var(--m-rec);
+    --bs-btn-active-color: var(--m-rec); --bs-btn-active-bg: var(--m-rec-soft); --bs-btn-active-border-color: var(--m-rec);
+  }
+  /* segmentados (zoom, cor do ruído, filtros, rótulos, mascarar/ignorar): selecionado em verde */
+  .btn-seg {
+    --bs-btn-color: var(--m-ivory-2); --bs-btn-bg: var(--m-raised); --bs-btn-border-color: var(--m-ctl-border);
+    --bs-btn-hover-color: var(--m-ivory); --bs-btn-hover-bg: var(--m-hover); --bs-btn-hover-border-color: var(--m-ctl-border);
+    --bs-btn-active-color: var(--m-accent-text); --bs-btn-active-bg: var(--m-accent-soft); --bs-btn-active-border-color: var(--m-accent);
+    --bs-btn-font-weight: 500;
+  }
+  .btn-check:checked + .btn-seg, .btn-seg.active { z-index: 1; }
+  .transport .btn { height: 44px; display: inline-flex; align-items: center; gap: .5rem; padding: 0 .875rem; font-size: .875rem; }
+  .transport #btn-power { min-width: 7.5rem; justify-content: center; }
+  .touch { min-height: 44px; min-width: 44px; }
+
+  /* ---------- etiquetas ---------- */
+  .tag { display: inline-block; font-size: .75rem; font-weight: 600; line-height: 1; padding: .3em .55em; border-radius: 3px;
+         background: var(--m-raised); color: var(--m-ivory-2); border: 1px solid var(--m-ctl-border); }
+  .tag-latido { background: var(--m-bark-soft); color: var(--m-bark); border-color: transparent; }
+  .tag-chuva { background: var(--m-rain-soft); color: var(--m-rain); border-color: transparent; }
+  .tag-rec { background: var(--m-rec-soft); color: var(--m-rec); border-color: transparent; }
+  .tag-ok { background: var(--m-accent-soft); color: var(--m-accent-text); border-color: transparent; }
+  .tag-off { background: transparent; }
+
+  /* ---------- visor ---------- */
+  .well { background: var(--m-well); border: 1px solid var(--m-border); border-radius: 4px; }
+  .lcd { min-width: 17rem; line-height: 1.15; }
+  .lcd .lcd-main { font-size: 1.6rem; font-weight: 700; }
+  .lcd .lcd-cap { font-size: .7rem; letter-spacing: .12em; color: var(--m-ivory-2); }
+  .readout { display: block; font-family: var(--bs-font-monospace); font-size: .75rem; text-align: center;
+             background: var(--m-well); border-radius: 3px; padding: .15rem .5rem; color: var(--m-ivory); }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* ---------- linha do tempo ---------- */
+  .track { display: flex; border-bottom: 1px solid var(--m-border); }
   .track:last-child { border-bottom: 0; }
-  .track-head { flex: 0 0 11rem; padding: .35rem .75rem; border-right: 1px solid var(--bs-border-color); min-width: 0; }
-  .track-body { flex: 1 1 auto; min-width: 0; position: relative; }
+  .track-head { flex: 0 0 11rem; padding: .35rem .75rem; border-right: 1px solid var(--m-border); background: var(--m-strip); min-width: 0; }
+  .track-body { flex: 1 1 auto; min-width: 0; }
   .track-body canvas { display: block; width: 100%; }
   @media (max-width: 575.98px) { .track-head { flex-basis: 6.5rem; padding: .25rem .5rem; } }
+  .dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 2px; margin-right: .35rem; background: var(--m-ivory-2); }
+  .dot-bark { background: var(--m-bark); } .dot-rain { background: var(--m-rain); } .dot-accent { background: var(--m-accent); }
 
-  /* espectro */
   #spec { display: block; width: 100%; height: 240px; }
-
-  /* barra com marca de limiar (latido, chuva, classificador) */
   .thr-wrap { position: relative; }
-  .thr { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--bs-body-color); opacity: .75; pointer-events: none; }
-
-  /* faders verticais */
-  .fader-scale { position: relative; width: 1.75rem; height: 12rem; margin-top: 1.3125rem; font-size: .7rem; }
-  .fader-scale span { position: absolute; right: 0; transform: translateY(-50%); }
-  .form-range.fader {
-    writing-mode: vertical-lr; direction: rtl;
-    width: 2.75rem; height: 12rem; padding: .5rem 1.125rem;
-  }
-  .form-range.fader::-webkit-slider-runnable-track { width: .5rem; height: 100%; }
-  .form-range.fader::-webkit-slider-thumb { width: 1.75rem; height: 1rem; margin-top: 0; margin-left: -.625rem; border-radius: .25rem; }
-  .form-range.fader::-moz-range-track { width: .5rem; height: 100%; }
-  .form-range.fader::-moz-range-thumb { width: 1.75rem; height: 1rem; border-radius: .25rem; }
-
-  /* medidores IN/OUT */
-  .meter { position: relative; width: .875rem; height: 12rem; background: var(--bs-tertiary-bg); border: 1px solid var(--bs-border-color); border-radius: .25rem; overflow: hidden; }
-  .meter > div { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: var(--bs-success); transition: height .1s linear; }
-  .meter > div.hot { background: var(--bs-danger); }
-
-  .table td, .table th { vertical-align: middle; }
+  .thr { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--m-ivory); opacity: .8; pointer-events: none; }
   .cls-name { flex: 0 0 8rem; }
   @media (max-width: 575.98px) { .cls-name { flex-basis: 5.5rem; } }
+
+  /* ---------- mixer ---------- */
+  .strip { flex: none; width: 104px; background: var(--m-strip); border: 1px solid var(--m-border); border-radius: 4px;
+           padding: .5rem .375rem; display: flex; flex-direction: column; align-items: center; gap: .5rem; }
+  .strip-master { width: 132px; background: var(--m-raised); border-color: var(--m-ctl-border); }
+  .strip-gen { width: 124px; align-items: stretch; }
+  .strip-name { font-size: .75rem; font-weight: 600; text-align: center; }
+  .strip-sub { font-size: .7rem; color: var(--m-ivory-2); text-align: center; line-height: 1.3; }
+  .strip .readout { width: 100%; }
+  .fader-scale { position: relative; width: 26px; height: 200px; font-family: var(--bs-font-monospace); font-size: .6rem; color: var(--m-ivory-2); }
+  .fader-scale span { position: absolute; right: 2px; transform: translateY(-50%); }
+  input.fader {
+    -webkit-appearance: none; appearance: none; writing-mode: vertical-lr; direction: rtl;
+    width: 30px; height: 200px; margin: 0; padding: 0; background: transparent; cursor: ns-resize;
+  }
+  input.fader::-webkit-slider-runnable-track { width: 30px; height: 100%; background: linear-gradient(to right, transparent 12px, var(--m-well) 12px, var(--m-well) 18px, transparent 18px); }
+  input.fader::-moz-range-track { width: 30px; height: 100%; background: linear-gradient(to right, transparent 12px, var(--m-well) 12px, var(--m-well) 18px, transparent 18px); }
+  input.fader::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 30px; height: 18px; border-radius: 3px; border: 1px solid var(--m-well);
+    background: linear-gradient(to bottom, var(--m-cap-1) 0, var(--m-cap-2) 44%, var(--m-cap-line) 44%, var(--m-cap-line) 56%, var(--m-cap-3) 56%, var(--m-cap-4) 100%);
+  }
+  input.fader::-moz-range-thumb {
+    width: 28px; height: 16px; border-radius: 3px; border: 1px solid var(--m-well);
+    background: linear-gradient(to bottom, var(--m-cap-1) 0, var(--m-cap-2) 44%, var(--m-cap-line) 44%, var(--m-cap-line) 56%, var(--m-cap-3) 56%, var(--m-cap-4) 100%);
+  }
+  input.fader:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 4px; }
+  .gen-btn { height: 44px; display: flex; align-items: center; gap: .5rem; padding: 0 .5rem; font-size: .75rem; }
+  .gen-btn svg path { stroke: currentColor; }
+
+  /* medidores segmentados */
+  .meter { position: relative; width: 16px; height: 200px; border-radius: 2px; overflow: hidden;
+           background: linear-gradient(to top, var(--m-accent) 0 86%, var(--m-rec) 86% 100%); }
+  .meter .meter-mask { position: absolute; left: 0; right: 0; top: 0; height: 100%; background: var(--m-well); transition: height .1s linear; }
+  .meter .meter-seg { position: absolute; inset: 0; background: repeating-linear-gradient(to top, transparent 0 3px, var(--m-well) 3px 4px); opacity: .85; }
+
+  /* ---------- knobs do rack ---------- */
+  .rack-panel { background: var(--m-raised); border: 1px solid var(--m-ctl-border); border-radius: 4px; padding: .75rem; }
+  .knob-cell { display: flex; flex-direction: column; align-items: center; gap: .25rem; text-align: center; }
+  .knob-group { font-size: .65rem; font-weight: 700; letter-spacing: .08em; color: var(--m-ivory-2); }
+  .knob { position: relative; width: 56px; height: 56px; border-radius: 50%; }
+  .knob svg { display: block; width: 56px; height: 56px; }
+  .knob .k-track { stroke: var(--m-well); }
+  .knob .k-arc { stroke: var(--m-accent); }
+  .knob .k-rim { fill: var(--m-ctl-border); stroke: var(--m-well); }
+  .knob .k-cap { fill: var(--m-hover); }
+  .knob .k-ptr { stroke: var(--m-cap-line); }
+  .knob input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ns-resize;
+                writing-mode: vertical-lr; direction: rtl; }
+  .knob:focus-within { outline: 2px solid var(--m-accent); outline-offset: 3px; }
+  .knob-cell label { font-size: .8rem; font-weight: 500; }
+  .knob-cell .form-text { font-size: .7rem; max-width: 12rem; }
+
+  .table td, .table th { vertical-align: middle; }
 </style>
 </head>
 <body>
 
 <!-- 1. Barra de transporte -->
-<nav class="navbar sticky-top bg-body-tertiary border-bottom" aria-label="Transporte">
+<nav class="navbar sticky-top bg-body-tertiary border-bottom transport" aria-label="Transporte">
   <div class="container-fluid flex-wrap gap-2">
-    <span class="navbar-brand d-flex align-items-baseline gap-2 me-2">
-      <i class="bi bi-soundwave" aria-hidden="true"></i> Mascarador
-      <small class="text-body-secondary fs-6">v{{VERSAO}}</small>
+    <span class="navbar-brand d-flex align-items-center gap-2 me-2 py-0">
+      <i class="bi bi-soundwave" aria-hidden="true"></i>
+      <span class="d-flex flex-column lh-sm">
+        <span class="fw-bold fs-6">Mascarador</span>
+        <small class="text-body-secondary" style="font-size: .7rem">v{{VERSAO}}</small>
+      </span>
     </span>
 
     <div class="d-flex flex-wrap align-items-center gap-2">
-      <button type="button" class="btn btn-outline-secondary touch" id="btn-power" aria-pressed="false">
+      <button type="button" class="btn btn-surface" id="btn-power" aria-pressed="false">
         <i class="bi bi-power" aria-hidden="true"></i> <span>Desligado</span>
       </button>
-      <button type="button" class="btn btn-outline-warning touch" id="btn-cal" data-bs-toggle="modal" data-bs-target="#modal-cal">
+      <button type="button" class="btn btn-surface" id="btn-cal" data-bs-toggle="modal" data-bs-target="#modal-cal">
         <i class="bi bi-bullseye" aria-hidden="true"></i> Calibrar
       </button>
-      <button type="button" class="btn btn-outline-danger touch" id="btn-rec">
-        <i class="bi bi-record-circle" aria-hidden="true"></i> Gravar 10 s
+      <button type="button" class="btn btn-surface" id="btn-rec">
+        <i class="bi bi-record-fill text-danger" aria-hidden="true"></i> Gravar 10 s
       </button>
     </div>
 
-    <div class="lcd bg-black border rounded px-3 py-1 font-monospace" role="group" aria-label="Visor do mascaramento">
-      <div class="d-flex justify-content-between gap-3 small text-body-secondary">
-        <span>MASCARAMENTO</span><span id="lcd-state">conectando…</span>
-      </div>
-      <div class="d-flex justify-content-between align-items-baseline gap-3">
+    <div class="lcd well d-flex align-items-center gap-3 px-3 py-1 font-monospace flex-grow-1 flex-xl-grow-0" role="group" aria-label="Visor do mascaramento">
+      <div class="d-flex flex-column">
+        <span class="lcd-cap">MASCARAMENTO</span>
         <span class="lcd-main num text-nowrap" id="lcd-gain">—</span>
-        <span class="small text-body-secondary num" id="lcd-sub"></span>
       </div>
-    </div>
-
-    <div class="d-flex gap-1" aria-label="Eventos ativos">
-      <span class="badge rounded-pill text-bg-secondary opacity-50" id="badge-bark"><i class="bi bi-broadcast" aria-hidden="true"></i> LATIDO</span>
-      <span class="badge rounded-pill text-bg-secondary opacity-50" id="badge-rain"><i class="bi bi-cloud-rain" aria-hidden="true"></i> CHUVA</span>
-      <span class="badge rounded-pill text-bg-danger d-none" id="badge-recclip"><i class="bi bi-record-fill" aria-hidden="true"></i> REC</span>
+      <div class="d-flex flex-column gap-1 flex-grow-1 small">
+        <span id="lcd-state">conectando…</span>
+        <span class="text-body-secondary num" id="lcd-sub"></span>
+      </div>
+      <div class="d-flex flex-column gap-1" aria-label="Eventos ativos">
+        <span class="tag tag-off" id="badge-bark">LATIDO</span>
+        <span class="tag tag-off" id="badge-rain">CHUVA</span>
+      </div>
+      <span class="tag tag-rec d-none" id="badge-recclip"><i class="bi bi-record-fill" aria-hidden="true"></i> REC</span>
     </div>
 
     <div class="d-flex flex-wrap gap-2 ms-xl-auto d-none" id="devices">
@@ -111,15 +300,15 @@
     <div class="col-12">
       <section class="card" aria-labelledby="h-timeline">
         <div class="card-header d-flex flex-wrap align-items-center gap-2">
-          <h2 class="h6 mb-0 me-auto" id="h-timeline"><i class="bi bi-clock-history me-1" aria-hidden="true"></i>Linha do tempo</h2>
+          <h2 class="mb-0 me-auto" id="h-timeline">Linha do tempo</h2>
           <span class="small text-body-secondary" id="zoom-label">Zoom</span>
           <div class="btn-group btn-group-sm" role="group" aria-labelledby="zoom-label" id="zoom">
             <input type="radio" class="btn-check" name="zoom" id="zoom-30" value="30">
-            <label class="btn btn-outline-secondary" for="zoom-30">30 s</label>
+            <label class="btn btn-seg" for="zoom-30">30 s</label>
             <input type="radio" class="btn-check" name="zoom" id="zoom-60" value="60" checked>
-            <label class="btn btn-outline-secondary" for="zoom-60">60 s</label>
+            <label class="btn btn-seg" for="zoom-60">60 s</label>
             <input type="radio" class="btn-check" name="zoom" id="zoom-300" value="300">
-            <label class="btn btn-outline-secondary" for="zoom-300">5 min</label>
+            <label class="btn btn-seg" for="zoom-300">5 min</label>
           </div>
         </div>
         <div class="card-body p-0">
@@ -129,35 +318,35 @@
           </div>
           <div class="track">
             <div class="track-head">
-              <div class="fw-semibold small"><i class="bi bi-mic me-1" aria-hidden="true"></i>Microfone</div>
+              <div class="fw-semibold small"><span class="dot" aria-hidden="true"></span>Microfone</div>
               <div class="small text-body-secondary text-truncate num" id="tl-mic-sub">—</div>
             </div>
             <div class="track-body"><canvas id="tl-mic" style="height: 52px" role="img" aria-label="Nível do microfone nos últimos segundos"></canvas></div>
           </div>
           <div class="track">
             <div class="track-head">
-              <div class="fw-semibold small text-warning"><i class="bi bi-broadcast me-1" aria-hidden="true"></i>Latido</div>
+              <div class="fw-semibold small"><span class="dot dot-bark" aria-hidden="true"></span>Latido</div>
               <div class="small text-body-secondary text-truncate num" id="tl-bark-sub">—</div>
             </div>
             <div class="track-body"><canvas id="tl-bark" style="height: 36px" role="img" aria-label="Latidos detectados e tempo de manter"></canvas></div>
           </div>
           <div class="track">
             <div class="track-head">
-              <div class="fw-semibold small text-info"><i class="bi bi-cloud-rain me-1" aria-hidden="true"></i>Chuva</div>
+              <div class="fw-semibold small"><span class="dot dot-rain" aria-hidden="true"></span>Chuva</div>
               <div class="small text-body-secondary text-truncate num" id="tl-rain-sub">—</div>
             </div>
             <div class="track-body"><canvas id="tl-rain" style="height: 36px" role="img" aria-label="Chuva acima do ambiente calmo"></canvas></div>
           </div>
           <div class="track">
             <div class="track-head">
-              <div class="fw-semibold small"><i class="bi bi-volume-mute me-1" aria-hidden="true"></i>Outros sons</div>
+              <div class="fw-semibold small"><span class="dot" aria-hidden="true"></span>Outros sons</div>
               <div class="small text-body-secondary text-truncate">ignorados</div>
             </div>
             <div class="track-body"><canvas id="tl-other" style="height: 36px" role="img" aria-label="Sons reconhecidos que estão como ignorar"></canvas></div>
           </div>
           <div class="track">
             <div class="track-head">
-              <div class="fw-semibold small text-success"><i class="bi bi-volume-up me-1" aria-hidden="true"></i>Mascaramento</div>
+              <div class="fw-semibold small"><span class="dot dot-accent" aria-hidden="true"></span>Mascaramento</div>
               <div class="small text-body-secondary text-truncate num" id="tl-mask-sub">—</div>
             </div>
             <div class="track-body"><canvas id="tl-mask" style="height: 84px" role="img" aria-label="Volume do mascaramento e teto"></canvas></div>
@@ -170,15 +359,15 @@
     <div class="col-lg-6">
       <section class="card h-100" aria-labelledby="h-spec">
         <div class="card-header d-flex align-items-center gap-2">
-          <h2 class="h6 mb-0 me-auto" id="h-spec"><i class="bi bi-activity me-1" aria-hidden="true"></i>Analisador</h2>
-          <span class="badge text-bg-warning bg-opacity-75">faixa do latido 400 Hz–4 kHz</span>
+          <h2 class="mb-0 me-auto" id="h-spec">Analisador</h2>
+          <span class="tag tag-latido">faixa do latido 400 Hz–4 kHz</span>
         </div>
         <div class="card-body">
           <canvas id="spec" role="img" aria-label="Espectro do microfone de 60 Hz a 12 kHz"></canvas>
           <div class="row g-3 mt-1">
             <div class="col-sm-6">
               <div class="d-flex justify-content-between small">
-                <span class="text-warning fw-semibold">Latido</span>
+                <span class="fw-semibold"><span class="dot dot-bark" aria-hidden="true"></span>Latido</span>
                 <span class="num" id="ind-bark-val">—</span>
               </div>
               <div class="thr-wrap my-1">
@@ -191,7 +380,7 @@
             </div>
             <div class="col-sm-6">
               <div class="d-flex justify-content-between small">
-                <span class="text-info fw-semibold">Chuva</span>
+                <span class="fw-semibold"><span class="dot dot-rain" aria-hidden="true"></span>Chuva</span>
                 <span class="num" id="ind-rain-val">—</span>
               </div>
               <div class="thr-wrap my-1">
@@ -211,13 +400,13 @@
     <div class="col-lg-6">
       <section class="card h-100" aria-labelledby="h-cls">
         <div class="card-header d-flex flex-wrap align-items-center gap-2">
-          <h2 class="h6 mb-0 me-auto" id="h-cls"><i class="bi bi-question-circle me-1" aria-hidden="true"></i>Que som é esse?</h2>
+          <h2 class="mb-0 me-auto" id="h-cls">Classificador · que som é esse?</h2>
           <span class="small text-body-secondary" id="cls-model">—</span>
         </div>
         <div class="card-body">
           <div class="alert alert-secondary small py-2 d-none" id="cls-off" role="status"></div>
 
-          <div class="d-flex align-items-center gap-3 mb-3" id="cls-now-box">
+          <div class="d-flex align-items-center gap-3 mb-3">
             <div>
               <div class="small text-body-secondary">Ouvindo agora</div>
               <div class="fs-4 fw-semibold" id="cls-now">—</div>
@@ -230,7 +419,7 @@
           <p class="small text-body-secondary mb-3">A linha marca 50%: acima disso o som conta como detectado. O botão diz se o programa mascara ou ignora cada tipo de som.</p>
           <p class="small text-body-secondary d-none mb-3" id="cls-top"></p>
 
-          <h3 class="h6 small text-uppercase text-body-secondary">Últimas detecções</h3>
+          <h3 class="small fw-semibold text-uppercase text-body-secondary" style="letter-spacing: .08em">Últimas detecções</h3>
           <ul class="list-group list-group-flush small mb-3" id="ev-list"></ul>
 
           <div>
@@ -238,8 +427,8 @@
               <span>Modelo próprio: amostras rotuladas</span>
               <span class="num" id="own-count">—</span>
             </div>
-            <div class="progress mt-1" role="progressbar" aria-label="Amostras rotuladas para o modelo próprio" id="own-pb" aria-valuemin="0" aria-valuemax="300">
-              <div class="progress-bar bg-success" id="own-bar" style="width:0"></div>
+            <div class="progress mt-1" style="height: .5rem" role="progressbar" aria-label="Amostras rotuladas para o modelo próprio" id="own-pb" aria-valuemin="0" aria-valuemax="300">
+              <div class="progress-bar" id="own-bar" style="width:0"></div>
             </div>
           </div>
         </div>
@@ -247,61 +436,70 @@
     </div>
 
     <!-- 5. Mixer -->
-    <div class="col-xl-5">
+    <div class="col-xxl-7">
       <section class="card h-100" aria-labelledby="h-mixer">
         <div class="card-header">
-          <h2 class="h6 mb-0" id="h-mixer"><i class="bi bi-sliders2-vertical me-1" aria-hidden="true"></i>Mixer · volumes do mascaramento</h2>
+          <h2 class="mb-0" id="h-mixer">Mixer · volumes do mascaramento</h2>
         </div>
-        <div class="card-body">
-          <div class="d-flex flex-wrap justify-content-between gap-3">
-            <div class="d-flex gap-1">
-              <div class="fader-scale text-body-secondary num" aria-hidden="true" id="fader-scale"></div>
-              <div class="d-flex gap-2" id="faders"></div>
-            </div>
-            <div class="d-flex gap-2 align-items-start" aria-label="Medidores">
-              <div class="text-center">
-                <div class="small num" id="m-in-val">—</div>
-                <div class="meter mx-auto my-1" role="meter" aria-label="Entrada" aria-valuemin="-70" aria-valuemax="0" id="m-in"><div></div></div>
-                <div class="small text-body-secondary">IN</div>
-              </div>
-              <div class="text-center">
-                <div class="small num" id="m-out-val">—</div>
-                <div class="meter mx-auto my-1" role="meter" aria-label="Saída do mascaramento" aria-valuemin="-70" aria-valuemax="0" id="m-out"><div></div></div>
-                <div class="small text-body-secondary">OUT</div>
-              </div>
-            </div>
+        <div class="card-body d-flex gap-1 overflow-x-auto p-2">
+          <div class="d-flex gap-1" id="faders"></div>
+
+          <div class="strip strip-gen" role="radiogroup" aria-labelledby="gen-name">
+            <span class="strip-name" id="gen-name">Gerador</span>
+            <span class="strip-sub">cor do ruído</span>
+            <input type="radio" class="btn-check" name="color" id="color-rosa" value="rosa">
+            <label class="btn btn-seg gen-btn" for="color-rosa">
+              <svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><path d="M0 7 L2 4 L4 9 L6 3 L8 10 L10 5 L12 8 L14 4 L16 9 L18 6 L20 8 L22 5 L24 8 L26 6 L28 7" fill="none" stroke-width="1.5"/></svg>Rosa
+            </label>
+            <input type="radio" class="btn-check" name="color" id="color-marrom" value="marrom">
+            <label class="btn btn-seg gen-btn" for="color-marrom">
+              <svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><path d="M0 9 C4 3 7 3 10 7 S16 12 20 6 S26 4 28 8" fill="none" stroke-width="1.5"/></svg>Marrom
+            </label>
+            <input type="radio" class="btn-check" name="color" id="color-branco" value="branco">
+            <label class="btn btn-seg gen-btn" for="color-branco">
+              <svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><path d="M0 7 L1 2 L2 12 L3 3 L4 11 L5 1 L6 13 L7 4 L8 10 L9 2 L10 12 L11 3 L12 11 L13 2 L14 12 L15 4 L16 10 L17 1 L18 13 L19 3 L20 11 L21 2 L22 12 L23 4 L24 10 L25 3 L26 11 L27 5 L28 7" fill="none" stroke-width="1.5"/></svg>Branco
+            </label>
+            <span class="strip-sub mt-auto">Rosa cobre melhor latidos; marrom é mais grave; branco é o mais chiado.</span>
           </div>
 
-          <hr>
-          <div class="d-flex flex-wrap align-items-center gap-3">
-            <span class="small fw-semibold" id="color-label">Cor do ruído</span>
-            <div class="btn-group" role="group" aria-labelledby="color-label" id="colors">
-              <input type="radio" class="btn-check" name="color" id="color-rosa" value="rosa">
-              <label class="btn btn-outline-success touch" for="color-rosa">Rosa</label>
-              <input type="radio" class="btn-check" name="color" id="color-marrom" value="marrom">
-              <label class="btn btn-outline-success touch" for="color-marrom">Marrom</label>
-              <input type="radio" class="btn-check" name="color" id="color-branco" value="branco">
-              <label class="btn btn-outline-success touch" for="color-branco">Branco</label>
+          <div class="strip strip-master ms-auto">
+            <span class="strip-name" style="letter-spacing: .08em">MASTER</span>
+            <div class="d-flex gap-3">
+              <div class="d-flex flex-column align-items-center gap-1">
+                <span class="readout num" id="m-in-val">—</span>
+                <div class="meter" role="meter" aria-label="Entrada" aria-valuemin="-70" aria-valuemax="0" id="m-in">
+                  <div class="meter-mask"></div><div class="meter-seg"></div>
+                </div>
+                <span class="small fw-semibold text-body-secondary">IN</span>
+              </div>
+              <div class="d-flex flex-column align-items-center gap-1">
+                <span class="readout num" id="m-out-val">—</span>
+                <div class="meter" role="meter" aria-label="Saída do mascaramento" aria-valuemin="-70" aria-valuemax="0" id="m-out">
+                  <div class="meter-mask"></div><div class="meter-seg"></div>
+                </div>
+                <span class="small fw-semibold text-body-secondary">OUT</span>
+              </div>
             </div>
           </div>
-          <p class="small text-body-secondary mt-2 mb-0">Rosa cobre melhor latidos. Marrom é mais grave, bom para chuva e para dormir. Branco é o mais chiado.</p>
         </div>
       </section>
     </div>
 
     <!-- 6. Rack do detector -->
-    <div class="col-xl-7">
+    <div class="col-xxl-5">
       <section class="card h-100" aria-labelledby="h-rack">
         <div class="card-header d-flex flex-wrap align-items-center gap-2">
-          <h2 class="h6 mb-0 me-auto" id="h-rack"><i class="bi bi-cpu me-1" aria-hidden="true"></i>Rack · detector</h2>
-          <span class="badge text-bg-secondary" id="cal-badge">—</span>
+          <h2 class="mb-0 me-auto" id="h-rack">Rack · detector</h2>
+          <span class="tag" id="cal-badge">—</span>
         </div>
-        <div class="card-body">
-          <div class="alert alert-warning small py-2 d-none" id="cal-warn" role="status">
+        <div class="card-body p-2">
+          <div class="alert alert-secondary small py-2 mb-2 d-none" id="cal-warn" role="status">
             <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
             Ainda não calibrado. Sem calibração a chuva não é detectada e o programa pode confundir o próprio ruído com barulho de fora.
           </div>
-          <div class="row g-4" id="rack"></div>
+          <div class="rack-panel">
+            <div class="row row-cols-2 row-cols-sm-3 g-3" id="rack"></div>
+          </div>
         </div>
       </section>
     </div>
@@ -310,16 +508,16 @@
     <div class="col-12">
       <section class="card" aria-labelledby="h-clips">
         <div class="card-header d-flex flex-wrap align-items-center gap-2">
-          <h2 class="h6 mb-0 me-auto" id="h-clips"><i class="bi bi-tags me-1" aria-hidden="true"></i>Amostras · coleta para treino</h2>
+          <h2 class="mb-0 me-auto" id="h-clips">Amostras · coleta para treino</h2>
           <span class="small text-body-secondary num" id="storage-txt">—</span>
-          <div class="progress" style="width: 8rem" role="progressbar" aria-label="Espaço usado pelas amostras" id="storage-pb" aria-valuemin="0" aria-valuemax="100">
+          <div class="progress" style="width: 8rem; height: .5rem" role="progressbar" aria-label="Espaço usado pelas amostras" id="storage-pb" aria-valuemin="0" aria-valuemax="100">
             <div class="progress-bar bg-secondary" id="storage-bar" style="width:0"></div>
           </div>
         </div>
         <div class="card-body">
           <div class="row g-4">
             <div class="col-xl-9">
-              <ul class="nav nav-pills flex-wrap gap-1 mb-3" id="clip-filters" aria-label="Filtrar por rótulo"></ul>
+              <div class="btn-group flex-wrap mb-3" role="group" aria-label="Filtrar por rótulo" id="clip-filters"></div>
               <div class="table-responsive">
                 <table class="table table-sm table-hover mb-0">
                   <thead>
@@ -338,7 +536,7 @@
               <p class="small text-body-secondary mt-2 mb-0" id="clips-dir"></p>
             </div>
             <div class="col-xl-3">
-              <h3 class="h6">Gravação</h3>
+              <h3 class="small fw-semibold text-uppercase text-body-secondary" style="letter-spacing: .08em">Gravação</h3>
               <div class="form-check form-switch mb-3">
                 <input class="form-check-input" type="checkbox" role="switch" id="cfg-recording" data-key="recording">
                 <label class="form-check-label" for="cfg-recording">Gravar amostras automaticamente</label>
@@ -359,8 +557,8 @@
                 <input type="range" class="form-range" id="cfg-store" data-key="max_storage_mb" min="100" max="10000" step="100">
                 <div class="form-text">Ao passar disso, apaga as mais antigas sem rótulo.</div>
               </div>
-              <button type="button" class="btn btn-outline-danger touch w-100 mb-3" id="btn-rec2">
-                <i class="bi bi-record-circle" aria-hidden="true"></i> Gravar os últimos 10 s
+              <button type="button" class="btn btn-surface touch w-100 mb-3" id="btn-rec2">
+                <i class="bi bi-record-fill text-danger" aria-hidden="true"></i> Gravar os últimos 10 s
               </button>
               <p class="small text-body-secondary mb-0">Grava trechos curtos quando detecta latido ou chuva e, de vez em quando, um trecho calmo. Tudo fica só neste computador. Os trechos podem ter vozes da casa: rotule como "voz" ou apague.</p>
             </div>
@@ -385,8 +583,8 @@
         <p class="mb-0 text-body-secondary">Faça num momento calmo, com os monitores no volume físico que vai usar. Refaça se mudar o volume dos monitores, a posição do microfone ou os dispositivos.</p>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-outline-secondary touch" data-bs-dismiss="modal">Cancelar</button>
-        <button type="button" class="btn btn-warning touch" id="btn-cal-go"><i class="bi bi-bullseye" aria-hidden="true"></i> Calibrar</button>
+        <button type="button" class="btn btn-surface touch" data-bs-dismiss="modal">Cancelar</button>
+        <button type="button" class="btn btn-primary touch" id="btn-cal-go"><i class="bi bi-bullseye" aria-hidden="true"></i> Calibrar</button>
       </div>
     </div>
   </div>
@@ -408,42 +606,43 @@ const MUTE = -90;          // abaixo disso o mascaramento está mudo
 const OWN_GOAL = 300;      // meta de amostras rotuladas para o modelo próprio
 
 const CATS = [
-  { key: 'latido',   label: 'Latido',         color: 'warning' },
-  { key: 'chuva',    label: 'Chuva',          color: 'info' },
-  { key: 'voz',      label: 'Voz',            color: 'secondary' },
-  { key: 'porta',    label: 'Porta / batida', color: 'secondary' },
-  { key: 'transito', label: 'Trânsito',       color: 'secondary' },
-  { key: 'calmo',    label: 'Ambiente calmo', color: 'secondary' },
+  { key: 'latido',   label: 'Latido',         bar: 'bg-warning' },
+  { key: 'chuva',    label: 'Chuva',          bar: 'bg-info' },
+  { key: 'voz',      label: 'Voz',            bar: 'bg-secondary' },
+  { key: 'porta',    label: 'Porta / batida', bar: 'bg-secondary' },
+  { key: 'transito', label: 'Trânsito',       bar: 'bg-secondary' },
+  { key: 'calmo',    label: 'Ambiente calmo', bar: 'bg-secondary' },
 ];
 const REACT_DEFAULT = { latido: true, chuva: true, voz: false, porta: false, transito: true, calmo: false };
 const catLabel = (k) => (CATS.find((c) => c.key === k) || { label: k }).label;
-const TRIGGER_BADGE = { latido: 'text-bg-warning', chuva: 'text-bg-info', manual: 'text-bg-secondary', fundo: 'text-bg-success' };
+const kindText = (k) => (k === 'latido' ? ' text-warning' : k === 'chuva' ? ' text-info' : '');
+const TRIGGER_TAG = { latido: 'tag-latido', chuva: 'tag-chuva' };
 
 let cfg = null;            // config como veio do servidor (preserva campos desconhecidos)
 let last = null;           // último /api/status
 let online = false;
 
 // ------------------------------------------------------------------ avisos
-function toast(msg, kind = 'secondary') {
+function toast(msg, important = false) {
   const el = document.createElement('div');
-  el.className = `toast align-items-center text-bg-${kind} border-0`;
-  el.setAttribute('role', kind === 'danger' ? 'alert' : 'status');
-  el.innerHTML = `<div class="d-flex"><div class="toast-body">${esc(msg)}</div>
-    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Fechar"></button></div>`;
+  el.className = 'toast align-items-center';
+  el.setAttribute('role', important ? 'alert' : 'status');
+  el.innerHTML = `<div class="d-flex"><div class="toast-body">${important ? '<i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>' : ''}${esc(msg)}</div>
+    <button type="button" class="btn-close me-2 m-auto" data-bs-dismiss="toast" aria-label="Fechar"></button></div>`;
   $('#toasts').appendChild(el);
   el.addEventListener('hidden.bs.toast', () => el.remove());
   new bootstrap.Toast(el, { delay: 6000 }).show();
 }
-function setAlert(id, html, kind) {
+function setAlert(id, html) {
   let el = document.getElementById(id);
   if (!html) { el?.remove(); return; }
   if (!el) {
     el = document.createElement('div');
     el.id = id;
     el.setAttribute('role', 'alert');
+    el.className = 'alert alert-secondary d-flex align-items-center gap-2 py-2';
     $('#alerts').appendChild(el);
   }
-  el.className = `alert alert-${kind} d-flex align-items-center gap-2 py-2`;
   el.innerHTML = html;
 }
 
@@ -462,23 +661,17 @@ const post = (path, body) => api(path, {
 // ------------------------------------------------------------------ controles de config
 const FADERS = [
   { key: 'min_db',        name: 'Fundo',  sub: 'sempre ligado' },
-  { key: 'bark_level_db', name: 'Latido', sub: 'no latido' },
-  { key: 'rain_level_db', name: 'Chuva',  sub: 'no início' },
-  { key: 'max_db',        name: 'Teto',   sub: 'nunca passa' },
+  { key: 'bark_level_db', name: 'Latido', sub: 'volume no latido' },
+  { key: 'rain_level_db', name: 'Chuva',  sub: 'volume no início' },
+  { key: 'max_db',        name: 'Teto',   sub: 'nunca passa disso' },
 ];
-const RACK = [
-  { group: 'Latido', color: 'warning', items: [
-    { key: 'bark_sensitivity_db', name: 'Sensibilidade', min: 4, max: 30, step: 1, unit: ' dB', d: 0, help: 'Quanto o som sobe acima do fundo para contar. Menor = dispara mais fácil.' },
-    { key: 'bark_hold_s', name: 'Manter', min: 1, max: 60, step: 1, unit: ' s', d: 0, help: 'Tempo com volume alto depois do último latido.' },
-  ] },
-  { group: 'Chuva', color: 'info', items: [
-    { key: 'rain_threshold_db', name: 'Limiar', min: 2, max: 25, step: 1, unit: ' dB', d: 0, help: 'dB acima do ambiente calmo para contar como chuva.' },
-    { key: 'rain_follow', name: 'Acompanhar', min: 0, max: 2, step: 0.1, unit: '×', d: 1, help: 'dB de mascaramento a mais por dB de chuva acima do limiar.' },
-  ] },
-  { group: 'Resposta', color: 'success', items: [
-    { key: 'attack_s', name: 'Subida', min: 0.05, max: 2, step: 0.05, unit: ' s', d: 2, help: 'Quão rápido o volume sobe.' },
-    { key: 'release_s', name: 'Descida', min: 1, max: 60, step: 1, unit: ' s', d: 0, help: 'Quão devagar desce. Lenta = menos perceptível.' },
-  ] },
+const KNOBS = [
+  { group: 'LATIDO',   key: 'bark_sensitivity_db', name: 'Sensibilidade', min: 4, max: 30, step: 1, unit: ' dB', d: 0, help: 'Menor = dispara mais fácil.' },
+  { group: 'LATIDO',   key: 'bark_hold_s', name: 'Manter', min: 1, max: 60, step: 1, unit: ' s', d: 0, help: 'Volume alto após o último latido.' },
+  { group: 'CHUVA',    key: 'rain_threshold_db', name: 'Limiar', min: 2, max: 25, step: 1, unit: ' dB', d: 0, help: 'Acima do ambiente calmo.' },
+  { group: 'CHUVA',    key: 'rain_follow', name: 'Acompanhar', min: 0, max: 2, step: 0.1, unit: '×', d: 1, help: 'dB a mais por dB de chuva.' },
+  { group: 'RESPOSTA', key: 'attack_s', name: 'Subida', min: 0.05, max: 2, step: 0.05, unit: ' s', d: 2, help: 'Quão rápido sobe.' },
+  { group: 'RESPOSTA', key: 'release_s', name: 'Descida', min: 1, max: 60, step: 1, unit: ' s', d: 0, help: 'Lenta = menos perceptível.' },
 ];
 const FMT = {
   min_db: (v) => (v <= -60 ? 'OFF' : num(v, 0) + ' dB'),
@@ -488,33 +681,56 @@ const FMT = {
   background_every_min: (v) => (v <= 0 ? 'nunca' : num(v, 0) + ' min'),
   max_storage_mb: (v) => (v >= 1000 ? num(v / 1000, 1) + ' GB' : num(v, 0) + ' MB'),
 };
-for (const g of RACK) for (const it of g.items) FMT[it.key] = (v) => num(v, it.d) + it.unit;
+for (const k of KNOBS) FMT[k.key] = (v) => num(v, k.d) + k.unit;
+const fmt = (k, v) => (FMT[k] || String)(v);
 
 function buildMixer() {
-  $('#fader-scale').innerHTML = [0, -10, -20, -30, -40, -50, -60]
-    .map((d) => `<span style="top: calc(.5rem + (100% - 1rem) * ${-d / 60})">${d}</span>`).join('');
+  // a escala acompanha o curso do botão do fader (9 px de folga em cima e embaixo)
+  const scale = [0, -10, -20, -30, -40, -50, -60]
+    .map((d) => `<span style="top: calc(9px + (100% - 18px) * ${-d / 60})">${d}</span>`).join('');
   $('#faders').innerHTML = FADERS.map((f) => `
-    <div class="text-center">
-      <output class="d-block small num fw-semibold${f.key === 'max_db' ? ' text-danger-emphasis' : ''}" for="fd-${f.key}" data-out="${f.key}">—</output>
-      <input type="range" class="form-range fader" id="fd-${f.key}" data-key="${f.key}" min="-60" max="0" step="1">
-      <label class="d-block small fw-semibold" for="fd-${f.key}">${f.name}</label>
-      <div class="small text-body-secondary">${f.sub}</div>
+    <div class="strip">
+      <label class="strip-name" for="fd-${f.key}">${f.name}</label>
+      <output class="readout num" for="fd-${f.key}" data-out="${f.key}">—</output>
+      <div class="d-flex gap-1">
+        <div class="fader-scale num" aria-hidden="true">${scale}</div>
+        <input type="range" class="fader" id="fd-${f.key}" data-key="${f.key}" min="-60" max="0" step="1">
+      </div>
+      <span class="strip-sub">${f.sub}</span>
     </div>`).join('');
 }
+
+// Arco do knob: ângulos em graus a partir do topo, sentido horário, raio 18 em viewBox 48.
+function arc(a0, a1) {
+  const p = (a) => { const r = a * Math.PI / 180; return [24 + 18 * Math.sin(r), 24 - 18 * Math.cos(r)]; };
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A 18 18 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+}
 function buildRack() {
-  $('#rack').innerHTML = RACK.map((g) => `
-    <div class="col-md-4">
-      <h3 class="h6 small text-uppercase text-${g.color}">${g.group}</h3>
-      ${g.items.map((it) => `
-        <div class="mb-3">
-          <div class="d-flex justify-content-between">
-            <label class="form-label small fw-semibold mb-0" for="rk-${it.key}">${it.name}</label>
-            <output class="small num" for="rk-${it.key}" data-out="${it.key}">—</output>
-          </div>
-          <input type="range" class="form-range" id="rk-${it.key}" data-key="${it.key}" min="${it.min}" max="${it.max}" step="${it.step}" aria-describedby="rk-${it.key}-help">
-          <div class="form-text" id="rk-${it.key}-help">${it.help}</div>
-        </div>`).join('')}
+  $('#rack').innerHTML = KNOBS.map((k) => `
+    <div class="col">
+      <div class="knob-cell">
+        <span class="knob-group">${k.group}</span>
+        <div class="knob">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <path class="k-track" d="${arc(-135, 135)}" fill="none" stroke-width="3.5" stroke-linecap="round"/>
+            <path class="k-arc" data-arc="${k.key}" d="" fill="none" stroke-width="3.5" stroke-linecap="round"/>
+            <circle class="k-rim" cx="24" cy="24" r="13" stroke-width="1"/>
+            <circle class="k-cap" cx="24" cy="24" r="11"/>
+            <line class="k-ptr" data-ptr="${k.key}" x1="24" y1="24" x2="24" y2="14" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <input type="range" id="rk-${k.key}" data-key="${k.key}" min="${k.min}" max="${k.max}" step="${k.step}" aria-describedby="rk-${k.key}-help">
+        </div>
+        <label for="rk-${k.key}">${k.name}</label>
+        <output class="readout num" for="rk-${k.key}" data-out="${k.key}">—</output>
+        <div class="form-text mt-0" id="rk-${k.key}-help">${k.help}</div>
+      </div>
     </div>`).join('');
+}
+function drawKnob(k, v) {
+  const rot = -135 + 270 * clamp((v - k.min) / (k.max - k.min), 0, 1);
+  $(`[data-arc="${k.key}"]`).setAttribute('d', rot <= -134 ? '' : arc(-135, rot));
+  $(`[data-ptr="${k.key}"]`).setAttribute('transform', `rotate(${rot.toFixed(1)} 24 24)`);
 }
 
 function renderConfig() {
@@ -527,19 +743,20 @@ function renderConfig() {
     else if (el !== active || !dragging) el.value = v;
   }
   for (const o of $$('[data-out]')) {
-    const k = o.dataset.out, v = cfg[k];
-    if (v !== undefined) o.textContent = (FMT[k] || ((x) => String(x)))(v);
+    const v = cfg[o.dataset.out];
+    if (v !== undefined) o.textContent = fmt(o.dataset.out, v);
   }
-  for (const r of $$('#colors input')) r.checked = r.value === cfg.color;
+  for (const k of KNOBS) if (cfg[k.key] !== undefined) drawKnob(k, cfg[k.key]);
+  for (const r of $$('input[name="color"]')) r.checked = r.value === cfg.color;
   const pw = $('#btn-power');
-  pw.className = `btn touch ${cfg.enabled ? 'btn-success' : 'btn-outline-secondary'}`;
+  pw.className = `btn ${cfg.enabled ? 'btn-primary' : 'btn-surface'}`;
   pw.setAttribute('aria-pressed', String(!!cfg.enabled));
   pw.querySelector('span').textContent = cfg.enabled ? 'Ligado' : 'Desligado';
   $('#modal-cal-max').textContent = num(cfg.max_db, 0) + ' dB';
   const cal = cfg.calibration;
   $('#cal-warn').classList.toggle('d-none', !!cal);
   const cb = $('#cal-badge');
-  cb.className = `badge ${cal ? 'text-bg-secondary' : 'text-bg-warning'}`;
+  cb.className = 'tag' + (cal ? ' tag-ok' : '');
   cb.textContent = cal
     ? 'calibrado ' + new Date(cal.created_ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
     : 'sem calibração';
@@ -555,37 +772,33 @@ function scheduleSave(delay = 300) {
 function saveNow() {
   clearTimeout(saveTimer);
   const body = JSON.stringify(cfg);
-  const sentReact = cfg.react !== undefined;
   saving = saving.then(async () => {
     try {
-      const fresh = await api('/api/config', { method: 'PUT', headers: { 'content-type': 'application/json' }, body });
-      if (sentReact && fresh.react === undefined && !reactWarned) {
-        reactWarned = true;
-        toast('Esta versão do programa ainda não guarda a escolha mascarar/ignorar.', 'warning');
-      }
-      cfg = fresh;
+      cfg = await api('/api/config', { method: 'PUT', headers: { 'content-type': 'application/json' }, body });
       renderConfig();
     } catch (e) {
-      toast('Não consegui salvar a configuração: ' + e.message, 'danger');
+      toast('Não consegui salvar a configuração: ' + e.message, true);
     }
   });
   return saving;
 }
-let reactWarned = false;
 
 function bindConfigInputs() {
   for (const el of $$('[data-key]')) {
     el.addEventListener('pointerdown', () => { dragging = true; });
     el.addEventListener('pointerup', () => { dragging = false; });
     el.addEventListener('input', () => {
-      cfg[el.dataset.key] = el.type === 'checkbox' ? el.checked : parseFloat(el.value);
-      const o = $(`[data-out="${el.dataset.key}"]`);
-      if (o) o.textContent = (FMT[el.dataset.key] || String)(cfg[el.dataset.key]);
+      const key = el.dataset.key;
+      cfg[key] = el.type === 'checkbox' ? el.checked : parseFloat(el.value);
+      const o = $(`[data-out="${key}"]`);
+      if (o) o.textContent = fmt(key, cfg[key]);
+      const k = KNOBS.find((x) => x.key === key);
+      if (k) drawKnob(k, cfg[key]);
       scheduleSave();
     });
     el.addEventListener('change', () => { dragging = false; scheduleSave(50); });
   }
-  for (const r of $$('#colors input')) r.addEventListener('change', () => { cfg.color = r.value; saveNow(); });
+  for (const r of $$('input[name="color"]')) r.addEventListener('change', () => { cfg.color = r.value; saveNow(); });
   $('#btn-power').addEventListener('click', () => { cfg.enabled = !cfg.enabled; renderConfig(); saveNow(); });
 }
 
@@ -593,14 +806,14 @@ function bindConfigInputs() {
 async function recordNow() {
   try {
     await post('/api/record');
-    toast('Guardando os últimos 10 s do microfone.', 'secondary');
-  } catch (e) { toast('Falha ao gravar: ' + e.message, 'danger'); }
+    toast('Guardando os últimos 10 s do microfone.');
+  } catch (e) { toast('Falha ao gravar: ' + e.message, true); }
 }
 $('#btn-rec').addEventListener('click', recordNow);
 $('#btn-rec2').addEventListener('click', recordNow);
 $('#btn-cal-go').addEventListener('click', async () => {
   bootstrap.Modal.getOrCreateInstance('#modal-cal').hide();
-  try { await post('/api/calibrate'); } catch (e) { toast('Falha ao calibrar: ' + e.message, 'danger'); }
+  try { await post('/api/calibrate'); } catch (e) { toast('Falha ao calibrar: ' + e.message, true); }
 });
 
 // ------------------------------------------------------------------ dispositivos
@@ -630,7 +843,7 @@ for (const [id, key, what] of [['#sel-input', 'input_device', 'Entrada'], ['#sel
   $(id).addEventListener('change', async (ev) => {
     cfg[key] = ev.target.value || null;
     await saveNow();
-    toast(`${what} trocada. A calibração foi descartada: calibre de novo num momento calmo.`, 'warning');
+    toast(`${what} trocada. A calibração foi descartada: calibre de novo num momento calmo.`, true);
     setTimeout(loadDevices, 1500);
   });
 }
@@ -653,8 +866,7 @@ function record(s) {
   hist.push({
     t: now, mic: s.input_db, bs: s.bark_score_db, ba: s.bark_active,
     rx: s.rain_excess_db, ra: s.rain_active, g: s.gain_db, tg: s.target_db,
-    mx: cfg ? cfg.max_db : null, sens: cfg ? cfg.bark_sensitivity_db : null,
-    thr: cfg ? cfg.rain_threshold_db : null, rec: s.recording_clip, ign: ignored,
+    sens: cfg ? cfg.bark_sensitivity_db : null, rec: s.recording_clip, ign: ignored,
   });
   while (hist.length && hist[0].t < now - HIST_MS) hist.shift();
   for (const e of s.events || []) events.set(`${e.t_ms}|${e.kind}|${e.source}`, e);
@@ -666,11 +878,10 @@ function readColors() {
   const cs = getComputedStyle(document.documentElement);
   const v = (n) => cs.getPropertyValue(n).trim();
   COL = {
-    warning: v('--bs-warning'), info: v('--bs-info'), success: v('--bs-success'), danger: v('--bs-danger'),
-    text: v('--bs-body-color'), muted: v('--bs-secondary-color'), border: v('--bs-border-color'),
-    grid: v('--bs-border-color-translucent'), bg: v('--bs-body-bg'),
-    warningRgb: v('--bs-warning-rgb'), infoRgb: v('--bs-info-rgb'), successRgb: v('--bs-success-rgb'),
-    dangerRgb: v('--bs-danger-rgb'), secondaryRgb: v('--bs-secondary-rgb'),
+    bark: v('--m-bark'), rain: v('--m-rain'), accent: v('--m-accent'), rec: v('--m-rec'),
+    text: v('--m-ivory'), muted: v('--m-ivory-2'), grid: v('--m-border'),
+    barkRgb: v('--m-bark-rgb'), rainRgb: v('--m-rain-rgb'), accentRgb: v('--m-accent-rgb'),
+    recRgb: v('--m-rec-rgb'), mutedRgb: v('--m-ivory-2-rgb'),
   };
 }
 const rgba = (rgb, a) => `rgba(${rgb}, ${a})`;
@@ -700,7 +911,7 @@ function drawTimeline() {
   };
   const regions = (g, w, h, pred, fill, y0 = 0, y1 = h) => {
     g.fillStyle = fill;
-    for (let i = 0; i < vis.length; i++) if (pred(vis[i])) g.fillRect(x(vis[i].t, w), y0, step(w), y1 - y0);
+    for (const p of vis) if (pred(p)) g.fillRect(x(p.t, w), y0, step(w), y1 - y0);
   };
 
   // eixo
@@ -719,7 +930,7 @@ function drawTimeline() {
   {
     const { g, w, h } = ctx2d($('#tl-mic'));
     gridLines(g, w, h);
-    regions(g, w, h, (p) => p.rec, rgba(COL.dangerRgb, 0.18));
+    regions(g, w, h, (p) => p.rec, rgba(COL.recRgb, 0.15));
     g.fillStyle = COL.muted;
     for (const p of vis) {
       const a = clamp((p.mic + 90) / 80, 0, 1) * (h / 2 - 2);
@@ -730,8 +941,8 @@ function drawTimeline() {
   {
     const { g, w, h } = ctx2d($('#tl-bark'));
     gridLines(g, w, h);
-    regions(g, w, h, (p) => p.ba, rgba(COL.warningRgb, 0.25), 6, h - 6);
-    regions(g, w, h, (p) => p.ba && p.sens != null && p.bs >= p.sens, COL.warning, 6, h - 6);
+    regions(g, w, h, (p) => p.ba, rgba(COL.barkRgb, 0.25), 6, h - 6);
+    regions(g, w, h, (p) => p.ba && p.sens != null && p.bs >= p.sens, COL.bark, 6, h - 6);
     g.fillStyle = COL.text;
     for (const e of events.values()) {
       if (e.kind !== 'latido' || e.t_ms < now - span) continue;
@@ -742,9 +953,9 @@ function drawTimeline() {
   {
     const { g, w, h } = ctx2d($('#tl-rain'));
     gridLines(g, w, h);
-    regions(g, w, h, (p) => p.ra, rgba(COL.infoRgb, 0.25));
+    regions(g, w, h, (p) => p.ra, rgba(COL.rainRgb, 0.25));
     const y = (v) => h - 2 - clamp((v + 5) / 35, 0, 1) * (h - 4);
-    g.strokeStyle = COL.info; g.lineWidth = 1.5; g.beginPath();
+    g.strokeStyle = COL.rain; g.lineWidth = 1.5; g.beginPath();
     let open = false;
     for (const p of vis) {
       if (p.rx == null) { open = false; continue; }
@@ -763,7 +974,7 @@ function drawTimeline() {
   {
     const { g, w, h } = ctx2d($('#tl-other'));
     gridLines(g, w, h);
-    regions(g, w, h, (p) => p.ign && p.ign.length, rgba(COL.secondaryRgb, 0.45), 8, h - 8);
+    regions(g, w, h, (p) => p.ign && p.ign.length, rgba(COL.mutedRgb, 0.35), 8, h - 8);
     g.font = '11px system-ui, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left';
     let lastX = -1e9;
     for (const e of [...events.values()].sort((a, b) => a.t_ms - b.t_ms)) {
@@ -779,23 +990,24 @@ function drawTimeline() {
     const { g, w, h } = ctx2d($('#tl-mask'));
     gridLines(g, w, h);
     const y = (v) => 4 + (clamp(v, -70, 0) / -70) * (h - 8);
+    const yy = (v) => y(v <= MUTE ? -70 : v);
     if (vis.length) {
       g.beginPath(); g.moveTo(x(vis[0].t, w), h);
-      for (const p of vis) g.lineTo(x(p.t, w), y(p.g <= MUTE ? -70 : p.g));
+      for (const p of vis) g.lineTo(x(p.t, w), yy(p.g));
       g.lineTo(x(vis[vis.length - 1].t, w), h); g.closePath();
-      g.fillStyle = rgba(COL.successRgb, 0.2); g.fill();
+      g.fillStyle = rgba(COL.accentRgb, 0.18); g.fill();
       g.beginPath();
-      vis.forEach((p, i) => { const py = y(p.g <= MUTE ? -70 : p.g); i ? g.lineTo(x(p.t, w), py) : g.moveTo(x(p.t, w), py); });
-      g.strokeStyle = COL.success; g.lineWidth = 1.5; g.stroke();
+      vis.forEach((p, i) => (i ? g.lineTo(x(p.t, w), yy(p.g)) : g.moveTo(x(p.t, w), yy(p.g))));
+      g.strokeStyle = COL.accent; g.lineWidth = 1.5; g.stroke();
       g.beginPath();
-      vis.forEach((p, i) => { const py = y(p.tg <= MUTE ? -70 : p.tg); i ? g.lineTo(x(p.t, w), py) : g.moveTo(x(p.t, w), py); });
+      vis.forEach((p, i) => (i ? g.lineTo(x(p.t, w), yy(p.tg)) : g.moveTo(x(p.t, w), yy(p.tg))));
       g.setLineDash([2, 3]); g.strokeStyle = COL.muted; g.lineWidth = 1; g.stroke(); g.setLineDash([]);
     }
     if (cfg) {
       const ty = y(cfg.max_db);
-      g.setLineDash([6, 4]); g.strokeStyle = COL.danger; g.lineWidth = 1;
+      g.setLineDash([6, 4]); g.strokeStyle = COL.text; g.lineWidth = 1;
       g.beginPath(); g.moveTo(0, ty); g.lineTo(w, ty); g.stroke(); g.setLineDash([]);
-      g.fillStyle = COL.danger; g.font = '11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'bottom';
+      g.fillStyle = COL.text; g.font = '11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'bottom';
       g.fillText('teto ' + num(cfg.max_db, 0) + ' dB', 4, ty - 2);
     }
   }
@@ -809,7 +1021,6 @@ function drawSpectrum(s) {
   const LO_DB = -110, HI_DB = -30, padL = 30, padB = 16;
   const pw = w - padL, ph = h - padB;
   const y = (d) => ph - clamp((d - LO_DB) / (HI_DB - LO_DB), 0, 1) * ph;
-  // grade de dB
   g.font = '10px system-ui, sans-serif'; g.fillStyle = COL.muted; g.textAlign = 'right'; g.textBaseline = 'middle';
   g.strokeStyle = COL.grid; g.lineWidth = 1;
   for (let d = -100; d <= -40; d += 20) {
@@ -821,17 +1032,15 @@ function drawSpectrum(s) {
   // frequências em escala log, deduzidas dos centros das bandas
   const r = f[1] / f[0], lo = f[0] / Math.sqrt(r), hi = lo * Math.pow(r, n);
   const fx = (hz) => padL + pw * Math.log(hz / lo) / Math.log(hi / lo);
-  g.fillStyle = rgba(COL.warningRgb, 0.08);
+  g.fillStyle = rgba(COL.barkRgb, 0.08);
   g.fillRect(fx(400), 0, fx(4000) - fx(400), ph);
   const bw = pw / n;
   for (let i = 0; i < n; i++) {
     const inBark = f[i] >= 400 && f[i] <= 4000;
-    g.fillStyle = inBark ? COL.warning : COL.muted;
-    g.globalAlpha = inBark ? 0.9 : 0.55;
+    g.fillStyle = inBark ? COL.bark : rgba(COL.mutedRgb, 0.55);
     const top = y(b[i]);
     g.fillRect(padL + i * bw + 1, top, Math.max(1, bw - 2), ph - top);
   }
-  g.globalAlpha = 1;
   g.fillStyle = COL.muted; g.textAlign = 'center'; g.textBaseline = 'bottom';
   for (const [hz, lab] of [[125, '125'], [250, '250'], [500, '500'], [1000, '1k'], [2000, '2k'], [4000, '4k'], [8000, '8k']]) {
     if (hz < lo || hz > hi) continue;
@@ -845,7 +1054,7 @@ function renderReact() {
   const react = reactMap();
   for (const b of $$('#cls-list [data-react]')) {
     const on = !!react[b.dataset.react];
-    b.className = `btn btn-sm touch ${on ? 'btn-success' : 'btn-outline-secondary'}`;
+    b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', String(on));
     b.textContent = on ? 'mascarar' : 'ignorar';
     b.setAttribute('aria-label', (on ? 'Mascarar quando detectar ' : 'Ignorar ') + catLabel(b.dataset.react) + '. Clique para trocar.');
@@ -856,13 +1065,13 @@ function buildClassifier() {
     <li class="list-group-item px-0 d-flex align-items-center gap-3">
       <span class="small fw-semibold cls-name">${c.label}</span>
       <div class="thr-wrap flex-grow-1">
-        <div class="progress" role="progressbar" aria-label="Confiança: ${c.label}" data-pb="${c.key}" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-bar bg-${c.color}" data-bar="${c.key}" style="width:0"></div>
+        <div class="progress" style="height: .625rem" role="progressbar" aria-label="Confiança: ${c.label}" data-pb="${c.key}" aria-valuemin="0" aria-valuemax="100">
+          <div class="progress-bar ${c.bar}" data-bar="${c.key}" style="width:0"></div>
         </div>
         <div class="thr" style="left: 50%"></div>
       </div>
       <span class="small num text-end" style="width: 3rem" data-pct="${c.key}">—</span>
-      ${c.key === 'calmo' ? '<span style="width: 5.5rem"></span>' : `<button type="button" class="btn btn-sm touch" style="width: 5.5rem" data-react="${c.key}"></button>`}
+      ${c.key === 'calmo' ? '<span style="width: 5.5rem"></span>' : `<button type="button" class="btn btn-seg btn-sm touch" style="width: 5.5rem" data-react="${c.key}"></button>`}
     </li>`).join('');
   for (const b of $$('#cls-list [data-react]')) {
     b.addEventListener('click', () => {
@@ -876,7 +1085,8 @@ function buildClassifier() {
   renderReact();
 }
 const fmtTime = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const fmtScore = (e) => (e.source === 'energia' && Math.abs(e.score) > 1 ? db(e.score) : Math.round(e.score * 100) + '%');
+// "energia": valor do detector em dB; "yamnet": probabilidade 0..1
+const fmtScore = (e) => (e.source === 'energia' ? db(e.score) : Math.round(e.score * 100) + '%');
 
 function renderClassifier(s) {
   const c = s.classifier;
@@ -885,8 +1095,10 @@ function renderClassifier(s) {
   const off = $('#cls-off');
   off.classList.toggle('d-none', ready);
   if (!ready) {
-    off.innerHTML = '<i class="bi bi-info-circle me-1" aria-hidden="true"></i>Modelo de classificação não carregado'
-      + (c && c.error ? `: <span class="font-monospace">${esc(c.error)}</span>` : '.')
+    off.innerHTML = '<i class="bi bi-info-circle me-1" aria-hidden="true"></i>'
+      + (c && c.error
+        ? `Modelo de classificação não carregado: <span class="font-monospace">${esc(c.error)}</span>`
+        : (c ? 'Modelo de classificação carregando.' : 'Modelo de classificação ainda sem resultado.'))
       + ' Por enquanto só o detector por energia (latido e chuva) está ativo.';
   }
   const scores = {};
@@ -895,7 +1107,7 @@ function renderClassifier(s) {
     const v = scores[k.key];
     const bar = $(`[data-bar="${k.key}"]`);
     bar.style.width = v == null ? '0' : pct(v, 0, 1) + '%';
-    bar.classList.toggle('opacity-50', v != null && v < 0.5);
+    bar.style.opacity = v != null && v < 0.5 ? '.5' : '';
     $(`[data-pb="${k.key}"]`).setAttribute('aria-valuenow', v == null ? '0' : String(Math.round(v * 100)));
     $(`[data-pct="${k.key}"]`).textContent = v == null ? '—' : Math.round(v * 100) + '%';
   }
@@ -922,7 +1134,7 @@ function renderClassifier(s) {
   }
   const nowEl = $('#cls-now');
   nowEl.textContent = nowLabel;
-  nowEl.className = 'fs-4 fw-semibold' + (nowKey === 'latido' ? ' text-warning' : nowKey === 'chuva' ? ' text-info' : '');
+  nowEl.className = 'fs-4 fw-semibold' + kindText(nowKey);
   $('#cls-now-sub').textContent = nowSub;
   const act = $('#cls-action');
   if (nowKey && nowKey !== 'calmo' && cfg) {
@@ -933,14 +1145,13 @@ function renderClassifier(s) {
       : '<span class="text-body-secondary">Ação: ignorar</span>';
   } else act.textContent = '';
 
-  // últimas detecções
   const evs = (s.events || []).slice(0, 8);
   $('#ev-list').innerHTML = evs.length ? evs.map((e) => `
     <li class="list-group-item px-0 d-flex align-items-center gap-2">
       <span class="num text-body-secondary">${fmtTime(e.t_ms)}</span>
-      <span class="fw-semibold${e.kind === 'latido' ? ' text-warning' : e.kind === 'chuva' ? ' text-info' : ''}">${esc(catLabel(e.kind))}</span>
+      <span class="tag${TRIGGER_TAG[e.kind] ? ' ' + TRIGGER_TAG[e.kind] : ''}">${esc(catLabel(e.kind))}</span>
       <span class="num">${esc(fmtScore(e))}</span>
-      <span class="badge text-bg-secondary">${esc(e.source)}</span>
+      <span class="text-body-secondary">${esc(e.source)}</span>
       <span class="ms-auto ${e.action === 'mascarou' ? 'text-success' : 'text-body-secondary'}">${e.action === 'mascarou'
         ? 'mascarou' + (e.level_db != null ? ' → ' + num(e.level_db, 0) + ' dB' : '') : 'ignorado'}</span>
     </li>`).join('') : '<li class="list-group-item px-0 text-body-secondary">Nenhuma detecção ainda.</li>';
@@ -951,7 +1162,7 @@ let lastClipsSaved = null, wasCalibrating = false;
 function renderStatus(s) {
   const muted = s.gain_db <= MUTE;
   let state, stateCls;
-  if (s.calibrating) { state = 'calibrando'; stateCls = 'text-warning'; }
+  if (s.calibrating) { state = 'calibrando'; stateCls = ''; }
   else if (cfg && !cfg.enabled) { state = 'desligado'; stateCls = 'text-body-secondary'; }
   else if (!muted) { state = 'mascarando'; stateCls = 'text-success'; }
   else { state = 'em espera'; stateCls = 'text-body-secondary'; }
@@ -963,28 +1174,23 @@ function renderStatus(s) {
   $('#lcd-sub').textContent = `alvo ${s.target_db <= MUTE ? 'mudo' : num(s.target_db, 0)} · ${cfg ? cfg.color : ''}`
     + (s.sample_rate ? ` · ${num(s.sample_rate / 1000, 1)} kHz` : '');
 
-  const bb = $('#badge-bark'), br = $('#badge-rain');
-  bb.className = `badge rounded-pill ${s.bark_active ? 'text-bg-warning' : 'text-bg-secondary opacity-50'}`;
-  br.className = `badge rounded-pill ${s.rain_active ? 'text-bg-info' : 'text-bg-secondary opacity-50'}`;
+  $('#badge-bark').className = 'tag ' + (s.bark_active ? 'tag-latido' : 'tag-off');
+  $('#badge-rain').className = 'tag ' + (s.rain_active ? 'tag-chuva' : 'tag-off');
   $('#badge-recclip').classList.toggle('d-none', !s.recording_clip);
 
-  const calBtn = $('#btn-cal');
-  calBtn.disabled = !!s.calibrating;
-  if (s.calibrating) {
-    setAlert('al-cal', `<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-      <span>Calibrando: ${esc(s.calibrating)}. Não faça barulho perto do microfone.</span>`, 'warning');
-  } else setAlert('al-cal', null);
+  $('#btn-cal').disabled = !!s.calibrating;
+  setAlert('al-cal', s.calibrating ? `<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+      <span>Calibrando: ${esc(s.calibrating)}. Não faça barulho perto do microfone.</span>` : null);
   if (wasCalibrating && !s.calibrating) loadConfig();
   wasCalibrating = !!s.calibrating;
 
-  setAlert('al-err', s.last_error ? `<i class="bi bi-exclamation-triangle" aria-hidden="true"></i><span>${esc(s.last_error)}</span>` : null, 'danger');
+  setAlert('al-err', s.last_error ? `<i class="bi bi-exclamation-triangle" aria-hidden="true"></i><span>${esc(s.last_error)}</span>` : null);
 
   if (!devicesOk) {
     $('#devices-ro').innerHTML = s.input_device
       ? `<i class="bi bi-mic" aria-hidden="true"></i> ${esc(s.input_device)} &nbsp;→&nbsp; <i class="bi bi-speaker" aria-hidden="true"></i> ${esc(s.output_device)}` : '';
   }
 
-  // faixas da linha do tempo
   $('#tl-mic-sub').textContent = num(s.input_db, 0) + ' dB' + (s.recording_clip ? ' · gravando' : '');
   if (cfg) {
     $('#tl-bark-sub').textContent = `${s.bark_count} ${s.bark_count === 1 ? 'latido' : 'latidos'} · limiar ${num(cfg.bark_sensitivity_db, 0)} dB`;
@@ -992,7 +1198,6 @@ function renderStatus(s) {
     $('#tl-mask-sub').textContent = `ruído ${cfg.color}`;
   }
 
-  // indicadores do analisador
   $('#ind-bark-val').textContent = db(s.bark_score_db);
   $('#ind-bark').style.width = pct(s.bark_score_db, 0, 40) + '%';
   $('#ind-bark-pb').setAttribute('aria-valuenow', num(s.bark_score_db, 1));
@@ -1007,12 +1212,9 @@ function renderStatus(s) {
     $('#ind-rain-sub').textContent = rx == null ? 'sem calibração' : `acima do ambiente calmo · limiar ${num(cfg.rain_threshold_db, 0)} dB`;
   }
 
-  // medidores
   const meter = (id, v) => {
     const off = v <= MUTE;
-    const el = $(`#${id} > div`);
-    el.style.height = off ? '0' : pct(v, -70, 0) + '%';
-    el.classList.toggle('hot', !off && v > -6);
+    $(`#${id} .meter-mask`).style.height = (off ? 100 : 100 - pct(v, -70, 0)) + '%';
     $(`#${id}`).setAttribute('aria-valuenow', off ? '-70' : num(v, 1));
     $(`#${id}-val`).textContent = off ? '-∞' : num(v, 0);
   };
@@ -1023,6 +1225,7 @@ function renderStatus(s) {
   lastClipsSaved = s.clips_saved;
 }
 
+const CONN_LOST = '<i class="bi bi-plug" aria-hidden="true"></i><span>Sem conexão com o programa. Tentando de novo…</span>';
 let polling = false;
 async function poll() {
   if (polling) return;
@@ -1039,9 +1242,9 @@ async function poll() {
   } catch (e) {
     if (online || last === null) {
       online = false;
-      setAlert('al-conn', '<i class="bi bi-plug" aria-hidden="true"></i><span>Sem conexão com o programa. Tentando de novo…</span>', 'danger');
+      setAlert('al-conn', CONN_LOST);
       $('#lcd-state').textContent = 'sem conexão';
-      $('#lcd-state').className = 'text-danger';
+      $('#lcd-state').className = '';
     }
   } finally { polling = false; }
 }
@@ -1066,7 +1269,6 @@ function renderStorage() {
   $('#storage-txt').textContent = `${FMT.max_storage_mb(used)} de ${FMT.max_storage_mb(max)}`;
   const p = pct(used, 0, max);
   $('#storage-bar').style.width = p + '%';
-  $('#storage-bar').className = 'progress-bar ' + (p > 90 ? 'bg-danger' : 'bg-secondary');
   $('#storage-pb').setAttribute('aria-valuenow', String(Math.round(p)));
 }
 function renderCounts() {
@@ -1078,11 +1280,9 @@ function renderCounts() {
   $('#own-pb').setAttribute('aria-valuenow', String(labeled));
   const items = [['sem', 'Sem rótulo', counts['sem rótulo'] || 0], ['', 'Todas', d.total || 0], ...labels.map((l) => [l, l, counts[l] || 0])];
   $('#clip-filters').innerHTML = items.map(([k, name, n]) => `
-    <li class="nav-item">
-      <button type="button" class="nav-link touch${k === clipFilter ? ' active' : ''}" data-filter="${esc(k)}"${k === clipFilter ? ' aria-current="true"' : ''}>
-        ${esc(name)} <span class="badge ${k === clipFilter ? 'text-bg-light' : 'text-bg-secondary'} ms-1">${n}</span>
-      </button>
-    </li>`).join('');
+    <button type="button" class="btn btn-seg touch${k === clipFilter ? ' active' : ''}" data-filter="${esc(k)}" aria-pressed="${k === clipFilter}">
+      ${esc(name)} <span class="num text-body-secondary ms-1">${n}</span>
+    </button>`).join('');
   for (const b of $$('#clip-filters [data-filter]')) b.addEventListener('click', () => { clipFilter = b.dataset.filter; loadClips(); });
   $('#clips-dir').textContent = `${d.total} amostras em ${d.dir}`;
   renderStorage();
@@ -1098,7 +1298,7 @@ async function loadClips() {
   try {
     clipData = await api('/api/clips?limit=200&label=' + encodeURIComponent(clipFilter));
   } catch (e) {
-    $('#clips').innerHTML = `<tr><td colspan="6" class="text-danger">Não consegui listar as amostras: ${esc(e.message)}</td></tr>`;
+    $('#clips').innerHTML = `<tr><td colspan="6">Não consegui listar as amostras: ${esc(e.message)}</td></tr>`;
     return;
   }
   if (Array.isArray(clipData.labels) && clipData.labels.length) labels = clipData.labels;
@@ -1112,14 +1312,14 @@ async function loadClips() {
     const when = new Date(c.created_ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
     const yt = yamnetText(c.yamnet);
     return `<tr data-id="${esc(c.id)}">
-      <td><button type="button" class="btn btn-outline-secondary btn-sm touch" data-play="${esc(c.id)}" data-when="${esc(when)}"></button></td>
+      <td><button type="button" class="btn btn-surface btn-sm touch" data-play="${esc(c.id)}" data-when="${esc(when)}"></button></td>
       <td class="num text-nowrap">${esc(when)}</td>
-      <td>${(c.triggers || []).map((t) => `<span class="badge ${TRIGGER_BADGE[t] || 'text-bg-secondary'} me-1">${esc(t)}</span>`).join('')}
+      <td>${(c.triggers || []).map((t) => `<span class="tag ${TRIGGER_TAG[t] || ''} me-1">${esc(t)}</span>`).join('')}
         ${c.suggested ? `<div class="small text-body-secondary">sugerido: ${esc(c.suggested)}</div>` : ''}
         ${yt ? `<div class="small text-body-secondary">${esc(yt)}</div>` : ''}</td>
       <td class="num text-nowrap">${num(c.duration_s, 1)} s</td>
-      <td><div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="Rótulo da amostra de ${esc(when)}">
-        ${labels.map((l) => `<button type="button" class="btn touch ${c.label === l ? 'btn-success' : 'btn-outline-secondary'}" data-label="${esc(l)}" aria-pressed="${c.label === l}">${esc(l)}</button>`).join('')}
+      <td><div class="btn-group btn-group-sm" role="group" aria-label="Rótulo da amostra de ${esc(when)}">
+        ${labels.map((l) => `<button type="button" class="btn btn-seg touch${c.label === l ? ' active' : ''}" data-label="${esc(l)}" aria-pressed="${c.label === l}">${esc(l)}</button>`).join('')}
       </div></td>
       <td class="text-end"><button type="button" class="btn btn-outline-danger btn-sm touch" data-del aria-label="Apagar amostra de ${esc(when)}"><i class="bi bi-trash3" aria-hidden="true"></i></button></td>
     </tr>`;
@@ -1136,7 +1336,7 @@ $('#clips').addEventListener('click', async (ev) => {
     if (playingId === id) { player.pause(); return; }
     player.src = `/api/clips/${encodeURIComponent(id)}/audio`;
     player.play().then(() => { playingId = id; renderPlayButtons(); })
-      .catch((e) => toast('Não consegui tocar a amostra: ' + e.message, 'danger'));
+      .catch((e) => toast('Não consegui tocar a amostra: ' + e.message, true));
   } else if (btn.dataset.label !== undefined) {
     const l = clip.label === btn.dataset.label ? null : btn.dataset.label;
     try {
@@ -1144,11 +1344,11 @@ $('#clips').addEventListener('click', async (ev) => {
       clip.label = l;
       for (const b of $$('[data-label]', tr)) {
         const on = b.dataset.label === l;
-        b.className = `btn touch ${on ? 'btn-success' : 'btn-outline-secondary'}`;
+        b.classList.toggle('active', on);
         b.setAttribute('aria-pressed', String(on));
       }
       refreshCounts();
-    } catch (e) { toast('Falha ao rotular: ' + e.message, 'danger'); }
+    } catch (e) { toast('Falha ao rotular: ' + e.message, true); }
   } else if (btn.dataset.del !== undefined) {
     if (!confirm('Apagar esta amostra? Não dá para desfazer.')) return;
     try {
@@ -1157,7 +1357,7 @@ $('#clips').addEventListener('click', async (ev) => {
       clipData.clips = clipData.clips.filter((c) => c.id !== id);
       tr.remove();
       refreshCounts();
-    } catch (e) { toast('Falha ao apagar: ' + e.message, 'danger'); }
+    } catch (e) { toast('Falha ao apagar: ' + e.message, true); }
   }
 });
 async function refreshCounts() {
@@ -1182,7 +1382,7 @@ async function loadConfig() {
   bindConfigInputs();
   for (;;) {
     try { await loadConfig(); break; } catch {
-      setAlert('al-conn', '<i class="bi bi-plug" aria-hidden="true"></i><span>Sem conexão com o programa. Tentando de novo…</span>', 'danger');
+      setAlert('al-conn', CONN_LOST);
       await new Promise((r) => setTimeout(r, 2000));
     }
   }
