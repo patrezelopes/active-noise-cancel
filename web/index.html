@@ -1,317 +1,1198 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-bs-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mascarador</title>
+<link rel="stylesheet" href="/vendor/bootstrap.min.css">
+<link rel="stylesheet" href="/vendor/bootstrap-icons.min.css">
 <style>
-  :root {
-    --bg: #f6f5f2; --card: #ffffff; --text: #1d1d1b; --muted: #6b6a66; --line: #e4e2dc;
-    --accent: #2f6f5e; --accent-soft: #dcebe5; --warn: #a3541a; --warn-soft: #f6e6d8;
-    --bark: #b4462f; --rain: #2c62a8; --bar: #ecebe6;
+  /* Só o que é específico de áudio. O resto é Bootstrap padrão. */
+  .num { font-variant-numeric: tabular-nums; }
+  .touch { min-height: 44px; min-width: 44px; }
+  .lcd { min-width: 15rem; line-height: 1.2; }
+  .lcd .lcd-main { font-size: 1.35rem; }
+
+  /* linha do tempo */
+  .track { display: flex; border-bottom: 1px solid var(--bs-border-color); }
+  .track:last-child { border-bottom: 0; }
+  .track-head { flex: 0 0 11rem; padding: .35rem .75rem; border-right: 1px solid var(--bs-border-color); min-width: 0; }
+  .track-body { flex: 1 1 auto; min-width: 0; position: relative; }
+  .track-body canvas { display: block; width: 100%; }
+  @media (max-width: 575.98px) { .track-head { flex-basis: 6.5rem; padding: .25rem .5rem; } }
+
+  /* espectro */
+  #spec { display: block; width: 100%; height: 240px; }
+
+  /* barra com marca de limiar (latido, chuva, classificador) */
+  .thr-wrap { position: relative; }
+  .thr { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--bs-body-color); opacity: .75; pointer-events: none; }
+
+  /* faders verticais */
+  .fader-scale { position: relative; width: 1.75rem; height: 12rem; margin-top: 1.3125rem; font-size: .7rem; }
+  .fader-scale span { position: absolute; right: 0; transform: translateY(-50%); }
+  .form-range.fader {
+    writing-mode: vertical-lr; direction: rtl;
+    width: 2.75rem; height: 12rem; padding: .5rem 1.125rem;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #161715; --card: #1f201e; --text: #ecebe6; --muted: #9a9993; --line: #2f302d;
-      --accent: #6cc0a5; --accent-soft: #23352f; --warn: #e3a06b; --warn-soft: #3a2a1d;
-      --bark: #e2775f; --rain: #6d9fe0; --bar: #2a2b28;
-    }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 1040px; margin: 0 auto; padding: 24px 20px 64px; }
-  header { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
-  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
-  h2 { font-size: 15px; margin: 0 0 14px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
-  h3 { font-size: 14px; margin: 14px 0 6px; }
-  .pill { padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--bar); color: var(--muted); }
-  .pill.on { background: var(--accent-soft); color: var(--accent); }
-  .pill.cal { background: var(--warn-soft); color: var(--warn); }
-  .spacer { flex: 1; }
-  .devices { font-size: 13px; color: var(--muted); }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
-  .full { grid-column: 1 / -1; }
-  .meter { margin: 10px 0 14px; }
-  .meter .top { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
-  .meter .top b { color: var(--text); font-variant-numeric: tabular-nums; }
-  .track { position: relative; height: 10px; border-radius: 5px; background: var(--bar); overflow: hidden; }
-  .fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 5px; background: var(--accent); transition: width .12s linear; }
-  .tick { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); opacity: .5; }
-  .fill.bark { background: var(--bark); } .fill.rain { background: var(--rain); }
-  .events { display: flex; gap: 10px; margin-bottom: 6px; }
-  .ev { flex: 1; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
-  .ev .name { font-weight: 600; }
-  .ev .sub { font-size: 12px; color: var(--muted); }
-  .ev.active.bark { border-color: var(--bark); box-shadow: inset 0 0 0 1px var(--bark); }
-  .ev.active.rain { border-color: var(--rain); box-shadow: inset 0 0 0 1px var(--rain); }
-  canvas { width: 100%; height: 140px; display: block; }
-  .row { display: grid; grid-template-columns: 1fr 140px 64px; gap: 10px; align-items: center; margin: 8px 0; }
-  .row label { font-size: 14px; }
-  .row small { display: block; color: var(--muted); font-size: 12px; }
-  .row output { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
-  input[type=range] { width: 100%; accent-color: var(--accent); }
-  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--text);
-           padding: 7px 14px; border-radius: 8px; cursor: pointer; }
-  button:hover { border-color: var(--muted); }
-  button.primary { background: var(--accent); color: var(--card); border-color: var(--accent); font-weight: 600; }
-  button.small { padding: 3px 9px; font-size: 12px; border-radius: 6px; }
-  button.sel { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
-  button.danger:hover { border-color: var(--bark); color: var(--bark); }
-  .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
-  .switch input { width: 18px; height: 18px; accent-color: var(--accent); }
-  .note { font-size: 13px; color: var(--muted); margin: 6px 0 12px; }
-  .warnbox { background: var(--warn-soft); color: var(--warn); border-radius: 8px; padding: 10px 12px; font-size: 14px; margin-bottom: 12px; }
-  .colors { display: flex; gap: 8px; margin: 6px 0 4px; }
-  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
-  .chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--bar); }
-  .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
-  select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  td { padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: middle; }
-  td.when { white-space: nowrap; font-variant-numeric: tabular-nums; }
-  td audio { height: 32px; width: 220px; }
-  .labels { display: flex; gap: 4px; flex-wrap: wrap; }
-  .tag { font-size: 11px; padding: 1px 7px; border-radius: 4px; background: var(--bar); color: var(--muted); margin-right: 4px; }
-  .empty { color: var(--muted); padding: 16px 0; text-align: center; }
+  .form-range.fader::-webkit-slider-runnable-track { width: .5rem; height: 100%; }
+  .form-range.fader::-webkit-slider-thumb { width: 1.75rem; height: 1rem; margin-top: 0; margin-left: -.625rem; border-radius: .25rem; }
+  .form-range.fader::-moz-range-track { width: .5rem; height: 100%; }
+  .form-range.fader::-moz-range-thumb { width: 1.75rem; height: 1rem; border-radius: .25rem; }
+
+  /* medidores IN/OUT */
+  .meter { position: relative; width: .875rem; height: 12rem; background: var(--bs-tertiary-bg); border: 1px solid var(--bs-border-color); border-radius: .25rem; overflow: hidden; }
+  .meter > div { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: var(--bs-success); transition: height .1s linear; }
+  .meter > div.hot { background: var(--bs-danger); }
+
+  .table td, .table th { vertical-align: middle; }
+  .cls-name { flex: 0 0 8rem; }
+  @media (max-width: 575.98px) { .cls-name { flex-basis: 5.5rem; } }
 </style>
 </head>
 <body>
-<main>
-  <header>
-    <h1>Mascarador</h1>
-    <span id="state" class="pill">conectando…</span>
-    <span class="spacer"></span>
-    <span class="devices" id="devices"></span>
-    <label class="switch"><input type="checkbox" data-key="enabled"> Ligado</label>
-  </header>
 
-  <div class="grid">
-    <section class="card">
-      <h2>Agora</h2>
-      <div class="events">
-        <div class="ev bark" id="ev-bark"><div class="name">Latido</div><div class="sub" id="bark-sub">—</div></div>
-        <div class="ev rain" id="ev-rain"><div class="name">Chuva</div><div class="sub" id="rain-sub">—</div></div>
-      </div>
-      <div class="meter">
-        <div class="top"><span>Volume do mascaramento</span><b id="gain-txt">—</b></div>
-        <div class="track"><div class="fill" id="gain-fill"></div><div class="tick" id="target-tick"></div></div>
-      </div>
-      <div class="meter">
-        <div class="top"><span>Latido: acima do fundo</span><b id="bark-txt">—</b></div>
-        <div class="track"><div class="fill bark" id="bark-fill"></div><div class="tick" id="bark-tick"></div></div>
-      </div>
-      <div class="meter">
-        <div class="top"><span>Chuva: acima do ambiente calmo</span><b id="rain-txt">—</b></div>
-        <div class="track"><div class="fill rain" id="rain-fill"></div><div class="tick" id="rain-tick"></div></div>
-      </div>
-      <canvas id="spec"></canvas>
-      <div class="note">Espectro do microfone (60 Hz → 12 kHz). A faixa escura é onde o detector procura latidos.</div>
-    </section>
+<!-- 1. Barra de transporte -->
+<nav class="navbar sticky-top bg-body-tertiary border-bottom" aria-label="Transporte">
+  <div class="container-fluid flex-wrap gap-2">
+    <span class="navbar-brand d-flex align-items-baseline gap-2 me-2">
+      <i class="bi bi-soundwave" aria-hidden="true"></i> Mascarador
+      <small class="text-body-secondary fs-6">v{{VERSAO}}</small>
+    </span>
 
-    <section class="card">
-      <h2>Calibração</h2>
-      <div id="cal-warn" class="warnbox" hidden>Ainda não calibrado. Sem calibração, a chuva não é detectada e o programa pode confundir o próprio ruído com barulho de fora.</div>
-      <p class="note">Faça num momento calmo, com os monitores no volume que vai usar. Leva ~12 s: mede 3 s de silêncio e depois toca 3 s de cada cor de ruído no <b>volume máximo</b> configurado. Refaça se mudar o volume físico dos monitores ou a posição do microfone.</p>
-      <button class="primary" id="btn-cal">Calibrar agora</button>
-      <p class="note" id="cal-info"></p>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <button type="button" class="btn btn-outline-secondary touch" id="btn-power" aria-pressed="false">
+        <i class="bi bi-power" aria-hidden="true"></i> <span>Desligado</span>
+      </button>
+      <button type="button" class="btn btn-outline-warning touch" id="btn-cal" data-bs-toggle="modal" data-bs-target="#modal-cal">
+        <i class="bi bi-bullseye" aria-hidden="true"></i> Calibrar
+      </button>
+      <button type="button" class="btn btn-outline-danger touch" id="btn-rec">
+        <i class="bi bi-record-circle" aria-hidden="true"></i> Gravar 10 s
+      </button>
+    </div>
 
-      <h2 style="margin-top:22px">Som do mascaramento</h2>
-      <div class="colors" id="colors">
-        <button data-color="rosa">Rosa</button>
-        <button data-color="marrom">Marrom</button>
-        <button data-color="branco">Branco</button>
+    <div class="lcd bg-black border rounded px-3 py-1 font-monospace" role="group" aria-label="Visor do mascaramento">
+      <div class="d-flex justify-content-between gap-3 small text-body-secondary">
+        <span>MASCARAMENTO</span><span id="lcd-state">conectando…</span>
       </div>
-      <p class="note">Rosa cobre melhor latidos. Marrom é mais grave e confortável para chuva e para dormir. Branco é o mais "chiado".</p>
-    </section>
-
-    <section class="card">
-      <h2>Volume</h2>
-      <div class="row"><label>Fundo permanente<small>-60 = desligado quando está calmo</small></label><input type="range" data-key="min_db" min="-60" max="-20" step="1"><output data-out="min_db" data-unit=" dB"></output></div>
-      <div class="row"><label>Teto<small>nunca passa disso</small></label><input type="range" data-key="max_db" min="-50" max="-6" step="1"><output data-out="max_db" data-unit=" dB"></output></div>
-      <h3>Latido</h3>
-      <div class="row"><label>Sensibilidade<small>menor = dispara mais fácil</small></label><input type="range" data-key="bark_sensitivity_db" min="4" max="30" step="1"><output data-out="bark_sensitivity_db" data-unit=" dB"></output></div>
-      <div class="row"><label>Volume durante latido</label><input type="range" data-key="bark_level_db" min="-60" max="-6" step="1"><output data-out="bark_level_db" data-unit=" dB"></output></div>
-      <div class="row"><label>Manter por<small>após o último latido</small></label><input type="range" data-key="bark_hold_s" min="1" max="60" step="1"><output data-out="bark_hold_s" data-unit=" s"></output></div>
-      <h3>Chuva</h3>
-      <div class="row"><label>Limiar<small>dB acima do ambiente calmo</small></label><input type="range" data-key="rain_threshold_db" min="2" max="25" step="1"><output data-out="rain_threshold_db" data-unit=" dB"></output></div>
-      <div class="row"><label>Volume quando começa</label><input type="range" data-key="rain_level_db" min="-60" max="-6" step="1"><output data-out="rain_level_db" data-unit=" dB"></output></div>
-      <div class="row"><label>Acompanhar intensidade<small>dB a mais por dB de chuva</small></label><input type="range" data-key="rain_follow" min="0" max="2" step="0.1"><output data-out="rain_follow" data-unit="×"></output></div>
-      <h3>Resposta</h3>
-      <div class="row"><label>Subida</label><input type="range" data-key="attack_s" min="0.05" max="2" step="0.05"><output data-out="attack_s" data-unit=" s"></output></div>
-      <div class="row"><label>Descida<small>lenta = menos perceptível</small></label><input type="range" data-key="release_s" min="1" max="60" step="1"><output data-out="release_s" data-unit=" s"></output></div>
-    </section>
-
-    <section class="card">
-      <h2>Coleta para treino (fase 2)</h2>
-      <label class="switch"><input type="checkbox" data-key="recording"> Gravar amostras automaticamente</label>
-      <p class="note">Grava trechos curtos quando detecta latido ou chuva, e de vez em quando um trecho calmo (exemplo "normal"). Tudo fica só neste computador. Os trechos podem conter vozes da casa: rotule como "voz" ou apague.</p>
-      <div class="row"><label>Trecho "normal" a cada<small>0 = nunca</small></label><input type="range" data-key="background_every_min" min="0" max="120" step="5"><output data-out="background_every_min" data-unit=" min"></output></div>
-      <div class="row"><label>Espaço máximo<small>apaga as mais antigas sem rótulo</small></label><input type="range" data-key="max_storage_mb" min="100" max="10000" step="100"><output data-out="max_storage_mb" data-unit=" MB"></output></div>
-      <p class="note" id="store-info"></p>
-      <button id="btn-rec">Gravar os últimos 10 s</button>
-    </section>
-
-    <section class="card full">
-      <h2>Amostras</h2>
-      <p class="note">Ouça e confirme o rótulo. Rotular é o que transforma as gravações em dados de treino: quanto mais latidos, chuva e "normal" confirmados, melhor o modelo da fase 2.</p>
-      <div class="chips" id="counts"></div>
-      <div class="toolbar">
-        <select id="filter">
-          <option value="">Todas</option>
-          <option value="sem" selected>Sem rótulo</option>
-        </select>
-        <button id="btn-refresh">Atualizar</button>
+      <div class="d-flex justify-content-between align-items-baseline gap-3">
+        <span class="lcd-main num text-nowrap" id="lcd-gain">—</span>
+        <span class="small text-body-secondary num" id="lcd-sub"></span>
       </div>
-      <table><tbody id="clips"></tbody></table>
-    </section>
+    </div>
+
+    <div class="d-flex gap-1" aria-label="Eventos ativos">
+      <span class="badge rounded-pill text-bg-secondary opacity-50" id="badge-bark"><i class="bi bi-broadcast" aria-hidden="true"></i> LATIDO</span>
+      <span class="badge rounded-pill text-bg-secondary opacity-50" id="badge-rain"><i class="bi bi-cloud-rain" aria-hidden="true"></i> CHUVA</span>
+      <span class="badge rounded-pill text-bg-danger d-none" id="badge-recclip"><i class="bi bi-record-fill" aria-hidden="true"></i> REC</span>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 ms-xl-auto d-none" id="devices">
+      <div class="input-group input-group-sm flex-nowrap w-auto">
+        <label class="input-group-text" for="sel-input"><i class="bi bi-mic me-1" aria-hidden="true"></i>Entrada</label>
+        <select class="form-select" id="sel-input" style="max-width: 16rem"></select>
+      </div>
+      <div class="input-group input-group-sm flex-nowrap w-auto">
+        <label class="input-group-text" for="sel-output"><i class="bi bi-speaker me-1" aria-hidden="true"></i>Saída</label>
+        <select class="form-select" id="sel-output" style="max-width: 16rem"></select>
+      </div>
+    </div>
+    <div class="small text-body-secondary ms-xl-auto text-truncate" id="devices-ro" style="max-width: 32rem"></div>
+  </div>
+</nav>
+
+<main class="container-fluid py-3">
+  <div id="alerts"></div>
+
+  <div class="row g-3">
+
+    <!-- 2. Linha do tempo -->
+    <div class="col-12">
+      <section class="card" aria-labelledby="h-timeline">
+        <div class="card-header d-flex flex-wrap align-items-center gap-2">
+          <h2 class="h6 mb-0 me-auto" id="h-timeline"><i class="bi bi-clock-history me-1" aria-hidden="true"></i>Linha do tempo</h2>
+          <span class="small text-body-secondary" id="zoom-label">Zoom</span>
+          <div class="btn-group btn-group-sm" role="group" aria-labelledby="zoom-label" id="zoom">
+            <input type="radio" class="btn-check" name="zoom" id="zoom-30" value="30">
+            <label class="btn btn-outline-secondary" for="zoom-30">30 s</label>
+            <input type="radio" class="btn-check" name="zoom" id="zoom-60" value="60" checked>
+            <label class="btn btn-outline-secondary" for="zoom-60">60 s</label>
+            <input type="radio" class="btn-check" name="zoom" id="zoom-300" value="300">
+            <label class="btn btn-outline-secondary" for="zoom-300">5 min</label>
+          </div>
+        </div>
+        <div class="card-body p-0">
+          <div class="track">
+            <div class="track-head"></div>
+            <div class="track-body"><canvas id="tl-axis" style="height: 22px" aria-hidden="true"></canvas></div>
+          </div>
+          <div class="track">
+            <div class="track-head">
+              <div class="fw-semibold small"><i class="bi bi-mic me-1" aria-hidden="true"></i>Microfone</div>
+              <div class="small text-body-secondary text-truncate num" id="tl-mic-sub">—</div>
+            </div>
+            <div class="track-body"><canvas id="tl-mic" style="height: 52px" role="img" aria-label="Nível do microfone nos últimos segundos"></canvas></div>
+          </div>
+          <div class="track">
+            <div class="track-head">
+              <div class="fw-semibold small text-warning"><i class="bi bi-broadcast me-1" aria-hidden="true"></i>Latido</div>
+              <div class="small text-body-secondary text-truncate num" id="tl-bark-sub">—</div>
+            </div>
+            <div class="track-body"><canvas id="tl-bark" style="height: 36px" role="img" aria-label="Latidos detectados e tempo de manter"></canvas></div>
+          </div>
+          <div class="track">
+            <div class="track-head">
+              <div class="fw-semibold small text-info"><i class="bi bi-cloud-rain me-1" aria-hidden="true"></i>Chuva</div>
+              <div class="small text-body-secondary text-truncate num" id="tl-rain-sub">—</div>
+            </div>
+            <div class="track-body"><canvas id="tl-rain" style="height: 36px" role="img" aria-label="Chuva acima do ambiente calmo"></canvas></div>
+          </div>
+          <div class="track">
+            <div class="track-head">
+              <div class="fw-semibold small"><i class="bi bi-volume-mute me-1" aria-hidden="true"></i>Outros sons</div>
+              <div class="small text-body-secondary text-truncate">ignorados</div>
+            </div>
+            <div class="track-body"><canvas id="tl-other" style="height: 36px" role="img" aria-label="Sons reconhecidos que estão como ignorar"></canvas></div>
+          </div>
+          <div class="track">
+            <div class="track-head">
+              <div class="fw-semibold small text-success"><i class="bi bi-volume-up me-1" aria-hidden="true"></i>Mascaramento</div>
+              <div class="small text-body-secondary text-truncate num" id="tl-mask-sub">—</div>
+            </div>
+            <div class="track-body"><canvas id="tl-mask" style="height: 84px" role="img" aria-label="Volume do mascaramento e teto"></canvas></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 3. Analisador de espectro -->
+    <div class="col-lg-6">
+      <section class="card h-100" aria-labelledby="h-spec">
+        <div class="card-header d-flex align-items-center gap-2">
+          <h2 class="h6 mb-0 me-auto" id="h-spec"><i class="bi bi-activity me-1" aria-hidden="true"></i>Analisador</h2>
+          <span class="badge text-bg-warning bg-opacity-75">faixa do latido 400 Hz–4 kHz</span>
+        </div>
+        <div class="card-body">
+          <canvas id="spec" role="img" aria-label="Espectro do microfone de 60 Hz a 12 kHz"></canvas>
+          <div class="row g-3 mt-1">
+            <div class="col-sm-6">
+              <div class="d-flex justify-content-between small">
+                <span class="text-warning fw-semibold">Latido</span>
+                <span class="num" id="ind-bark-val">—</span>
+              </div>
+              <div class="thr-wrap my-1">
+                <div class="progress" role="progressbar" aria-label="Latido acima do fundo" id="ind-bark-pb" aria-valuemin="0" aria-valuemax="40">
+                  <div class="progress-bar bg-warning" id="ind-bark" style="width:0"></div>
+                </div>
+                <div class="thr" id="ind-bark-thr"></div>
+              </div>
+              <div class="small text-body-secondary" id="ind-bark-sub">dB acima do fundo</div>
+            </div>
+            <div class="col-sm-6">
+              <div class="d-flex justify-content-between small">
+                <span class="text-info fw-semibold">Chuva</span>
+                <span class="num" id="ind-rain-val">—</span>
+              </div>
+              <div class="thr-wrap my-1">
+                <div class="progress" role="progressbar" aria-label="Chuva acima do ambiente" id="ind-rain-pb" aria-valuemin="-5" aria-valuemax="30">
+                  <div class="progress-bar bg-info" id="ind-rain" style="width:0"></div>
+                </div>
+                <div class="thr" id="ind-rain-thr"></div>
+              </div>
+              <div class="small text-body-secondary" id="ind-rain-sub">dB acima do ambiente calmo</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 4. Classificador -->
+    <div class="col-lg-6">
+      <section class="card h-100" aria-labelledby="h-cls">
+        <div class="card-header d-flex flex-wrap align-items-center gap-2">
+          <h2 class="h6 mb-0 me-auto" id="h-cls"><i class="bi bi-question-circle me-1" aria-hidden="true"></i>Que som é esse?</h2>
+          <span class="small text-body-secondary" id="cls-model">—</span>
+        </div>
+        <div class="card-body">
+          <div class="alert alert-secondary small py-2 d-none" id="cls-off" role="status"></div>
+
+          <div class="d-flex align-items-center gap-3 mb-3" id="cls-now-box">
+            <div>
+              <div class="small text-body-secondary">Ouvindo agora</div>
+              <div class="fs-4 fw-semibold" id="cls-now">—</div>
+              <div class="small text-body-secondary num" id="cls-now-sub"></div>
+            </div>
+            <div class="ms-auto text-end small" id="cls-action"></div>
+          </div>
+
+          <ul class="list-group list-group-flush mb-2" id="cls-list"></ul>
+          <p class="small text-body-secondary mb-3">A linha marca 50%: acima disso o som conta como detectado. O botão diz se o programa mascara ou ignora cada tipo de som.</p>
+          <p class="small text-body-secondary d-none mb-3" id="cls-top"></p>
+
+          <h3 class="h6 small text-uppercase text-body-secondary">Últimas detecções</h3>
+          <ul class="list-group list-group-flush small mb-3" id="ev-list"></ul>
+
+          <div>
+            <div class="d-flex justify-content-between small">
+              <span>Modelo próprio: amostras rotuladas</span>
+              <span class="num" id="own-count">—</span>
+            </div>
+            <div class="progress mt-1" role="progressbar" aria-label="Amostras rotuladas para o modelo próprio" id="own-pb" aria-valuemin="0" aria-valuemax="300">
+              <div class="progress-bar bg-success" id="own-bar" style="width:0"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 5. Mixer -->
+    <div class="col-xl-5">
+      <section class="card h-100" aria-labelledby="h-mixer">
+        <div class="card-header">
+          <h2 class="h6 mb-0" id="h-mixer"><i class="bi bi-sliders2-vertical me-1" aria-hidden="true"></i>Mixer · volumes do mascaramento</h2>
+        </div>
+        <div class="card-body">
+          <div class="d-flex flex-wrap justify-content-between gap-3">
+            <div class="d-flex gap-1">
+              <div class="fader-scale text-body-secondary num" aria-hidden="true" id="fader-scale"></div>
+              <div class="d-flex gap-2" id="faders"></div>
+            </div>
+            <div class="d-flex gap-2 align-items-start" aria-label="Medidores">
+              <div class="text-center">
+                <div class="small num" id="m-in-val">—</div>
+                <div class="meter mx-auto my-1" role="meter" aria-label="Entrada" aria-valuemin="-70" aria-valuemax="0" id="m-in"><div></div></div>
+                <div class="small text-body-secondary">IN</div>
+              </div>
+              <div class="text-center">
+                <div class="small num" id="m-out-val">—</div>
+                <div class="meter mx-auto my-1" role="meter" aria-label="Saída do mascaramento" aria-valuemin="-70" aria-valuemax="0" id="m-out"><div></div></div>
+                <div class="small text-body-secondary">OUT</div>
+              </div>
+            </div>
+          </div>
+
+          <hr>
+          <div class="d-flex flex-wrap align-items-center gap-3">
+            <span class="small fw-semibold" id="color-label">Cor do ruído</span>
+            <div class="btn-group" role="group" aria-labelledby="color-label" id="colors">
+              <input type="radio" class="btn-check" name="color" id="color-rosa" value="rosa">
+              <label class="btn btn-outline-success touch" for="color-rosa">Rosa</label>
+              <input type="radio" class="btn-check" name="color" id="color-marrom" value="marrom">
+              <label class="btn btn-outline-success touch" for="color-marrom">Marrom</label>
+              <input type="radio" class="btn-check" name="color" id="color-branco" value="branco">
+              <label class="btn btn-outline-success touch" for="color-branco">Branco</label>
+            </div>
+          </div>
+          <p class="small text-body-secondary mt-2 mb-0">Rosa cobre melhor latidos. Marrom é mais grave, bom para chuva e para dormir. Branco é o mais chiado.</p>
+        </div>
+      </section>
+    </div>
+
+    <!-- 6. Rack do detector -->
+    <div class="col-xl-7">
+      <section class="card h-100" aria-labelledby="h-rack">
+        <div class="card-header d-flex flex-wrap align-items-center gap-2">
+          <h2 class="h6 mb-0 me-auto" id="h-rack"><i class="bi bi-cpu me-1" aria-hidden="true"></i>Rack · detector</h2>
+          <span class="badge text-bg-secondary" id="cal-badge">—</span>
+        </div>
+        <div class="card-body">
+          <div class="alert alert-warning small py-2 d-none" id="cal-warn" role="status">
+            <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+            Ainda não calibrado. Sem calibração a chuva não é detectada e o programa pode confundir o próprio ruído com barulho de fora.
+          </div>
+          <div class="row g-4" id="rack"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 7. Amostras -->
+    <div class="col-12">
+      <section class="card" aria-labelledby="h-clips">
+        <div class="card-header d-flex flex-wrap align-items-center gap-2">
+          <h2 class="h6 mb-0 me-auto" id="h-clips"><i class="bi bi-tags me-1" aria-hidden="true"></i>Amostras · coleta para treino</h2>
+          <span class="small text-body-secondary num" id="storage-txt">—</span>
+          <div class="progress" style="width: 8rem" role="progressbar" aria-label="Espaço usado pelas amostras" id="storage-pb" aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-bar bg-secondary" id="storage-bar" style="width:0"></div>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="row g-4">
+            <div class="col-xl-9">
+              <ul class="nav nav-pills flex-wrap gap-1 mb-3" id="clip-filters" aria-label="Filtrar por rótulo"></ul>
+              <div class="table-responsive">
+                <table class="table table-sm table-hover mb-0">
+                  <thead>
+                    <tr>
+                      <th scope="col">Ouvir</th>
+                      <th scope="col">Quando</th>
+                      <th scope="col">Disparo</th>
+                      <th scope="col">Duração</th>
+                      <th scope="col">Rótulo</th>
+                      <th scope="col"><span class="visually-hidden">Apagar</span></th>
+                    </tr>
+                  </thead>
+                  <tbody id="clips"></tbody>
+                </table>
+              </div>
+              <p class="small text-body-secondary mt-2 mb-0" id="clips-dir"></p>
+            </div>
+            <div class="col-xl-3">
+              <h3 class="h6">Gravação</h3>
+              <div class="form-check form-switch mb-3">
+                <input class="form-check-input" type="checkbox" role="switch" id="cfg-recording" data-key="recording">
+                <label class="form-check-label" for="cfg-recording">Gravar amostras automaticamente</label>
+              </div>
+              <div class="mb-3">
+                <div class="d-flex justify-content-between">
+                  <label class="form-label small mb-0" for="cfg-bg">Trecho "normal" a cada</label>
+                  <output class="small num" for="cfg-bg" data-out="background_every_min"></output>
+                </div>
+                <input type="range" class="form-range" id="cfg-bg" data-key="background_every_min" min="0" max="120" step="5">
+                <div class="form-text">0 = nunca</div>
+              </div>
+              <div class="mb-3">
+                <div class="d-flex justify-content-between">
+                  <label class="form-label small mb-0" for="cfg-store">Espaço máximo</label>
+                  <output class="small num" for="cfg-store" data-out="max_storage_mb"></output>
+                </div>
+                <input type="range" class="form-range" id="cfg-store" data-key="max_storage_mb" min="100" max="10000" step="100">
+                <div class="form-text">Ao passar disso, apaga as mais antigas sem rótulo.</div>
+              </div>
+              <button type="button" class="btn btn-outline-danger touch w-100 mb-3" id="btn-rec2">
+                <i class="bi bi-record-circle" aria-hidden="true"></i> Gravar os últimos 10 s
+              </button>
+              <p class="small text-body-secondary mb-0">Grava trechos curtos quando detecta latido ou chuva e, de vez em quando, um trecho calmo. Tudo fica só neste computador. Os trechos podem ter vozes da casa: rotule como "voz" ou apague.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
   </div>
 </main>
 
+<!-- Confirmação da calibração -->
+<div class="modal fade" id="modal-cal" tabindex="-1" aria-labelledby="modal-cal-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="modal-cal-title">Calibrar agora?</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+      </div>
+      <div class="modal-body">
+        <p>Leva cerca de 12 s: mede 3 s de silêncio e depois toca 3 s de cada cor de ruído no <strong>volume do teto</strong> (<span class="num" id="modal-cal-max">—</span>).</p>
+        <p class="mb-0 text-body-secondary">Faça num momento calmo, com os monitores no volume físico que vai usar. Refaça se mudar o volume dos monitores, a posição do microfone ou os dispositivos.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary touch" data-bs-dismiss="modal">Cancelar</button>
+        <button type="button" class="btn btn-warning touch" id="btn-cal-go"><i class="bi bi-bullseye" aria-hidden="true"></i> Calibrar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container position-fixed bottom-0 end-0 p-3" id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+<script src="/vendor/bootstrap.bundle.min.js"></script>
 <script>
-const $ = (s) => document.querySelector(s);
-const $$ = (s) => [...document.querySelectorAll(s)];
-let cfg = null, labels = [], saveTimer = null;
+'use strict';
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = (v, d = 1) => Number(v).toFixed(d).replace('.', ',');
+const db = (v, d = 1) => (v > 0 ? '+' : '') + num(v, d) + ' dB';
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const pct = (v, lo, hi) => clamp((v - lo) / (hi - lo) * 100, 0, 100);
+const MUTE = -90;          // abaixo disso o mascaramento está mudo
+const OWN_GOAL = 300;      // meta de amostras rotuladas para o modelo próprio
 
-// ---------------------------------------------------------------- config
-async function loadConfig() {
-  cfg = await (await fetch('/api/config')).json();
+const CATS = [
+  { key: 'latido',   label: 'Latido',         color: 'warning' },
+  { key: 'chuva',    label: 'Chuva',          color: 'info' },
+  { key: 'voz',      label: 'Voz',            color: 'secondary' },
+  { key: 'porta',    label: 'Porta / batida', color: 'secondary' },
+  { key: 'transito', label: 'Trânsito',       color: 'secondary' },
+  { key: 'calmo',    label: 'Ambiente calmo', color: 'secondary' },
+];
+const REACT_DEFAULT = { latido: true, chuva: true, voz: false, porta: false, transito: true, calmo: false };
+const catLabel = (k) => (CATS.find((c) => c.key === k) || { label: k }).label;
+const TRIGGER_BADGE = { latido: 'text-bg-warning', chuva: 'text-bg-info', manual: 'text-bg-secondary', fundo: 'text-bg-success' };
+
+let cfg = null;            // config como veio do servidor (preserva campos desconhecidos)
+let last = null;           // último /api/status
+let online = false;
+
+// ------------------------------------------------------------------ avisos
+function toast(msg, kind = 'secondary') {
+  const el = document.createElement('div');
+  el.className = `toast align-items-center text-bg-${kind} border-0`;
+  el.setAttribute('role', kind === 'danger' ? 'alert' : 'status');
+  el.innerHTML = `<div class="d-flex"><div class="toast-body">${esc(msg)}</div>
+    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Fechar"></button></div>`;
+  $('#toasts').appendChild(el);
+  el.addEventListener('hidden.bs.toast', () => el.remove());
+  new bootstrap.Toast(el, { delay: 6000 }).show();
+}
+function setAlert(id, html, kind) {
+  let el = document.getElementById(id);
+  if (!html) { el?.remove(); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = id;
+    el.setAttribute('role', 'alert');
+    $('#alerts').appendChild(el);
+  }
+  el.className = `alert alert-${kind} d-flex align-items-center gap-2 py-2`;
+  el.innerHTML = html;
+}
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(`${r.status} ${await r.text().catch(() => '')}`.trim());
+  const ct = r.headers.get('content-type') || '';
+  return ct.includes('json') ? r.json() : null;
+}
+const post = (path, body) => api(path, {
+  method: 'POST',
+  headers: body === undefined ? {} : { 'content-type': 'application/json' },
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+
+// ------------------------------------------------------------------ controles de config
+const FADERS = [
+  { key: 'min_db',        name: 'Fundo',  sub: 'sempre ligado' },
+  { key: 'bark_level_db', name: 'Latido', sub: 'no latido' },
+  { key: 'rain_level_db', name: 'Chuva',  sub: 'no início' },
+  { key: 'max_db',        name: 'Teto',   sub: 'nunca passa' },
+];
+const RACK = [
+  { group: 'Latido', color: 'warning', items: [
+    { key: 'bark_sensitivity_db', name: 'Sensibilidade', min: 4, max: 30, step: 1, unit: ' dB', d: 0, help: 'Quanto o som sobe acima do fundo para contar. Menor = dispara mais fácil.' },
+    { key: 'bark_hold_s', name: 'Manter', min: 1, max: 60, step: 1, unit: ' s', d: 0, help: 'Tempo com volume alto depois do último latido.' },
+  ] },
+  { group: 'Chuva', color: 'info', items: [
+    { key: 'rain_threshold_db', name: 'Limiar', min: 2, max: 25, step: 1, unit: ' dB', d: 0, help: 'dB acima do ambiente calmo para contar como chuva.' },
+    { key: 'rain_follow', name: 'Acompanhar', min: 0, max: 2, step: 0.1, unit: '×', d: 1, help: 'dB de mascaramento a mais por dB de chuva acima do limiar.' },
+  ] },
+  { group: 'Resposta', color: 'success', items: [
+    { key: 'attack_s', name: 'Subida', min: 0.05, max: 2, step: 0.05, unit: ' s', d: 2, help: 'Quão rápido o volume sobe.' },
+    { key: 'release_s', name: 'Descida', min: 1, max: 60, step: 1, unit: ' s', d: 0, help: 'Quão devagar desce. Lenta = menos perceptível.' },
+  ] },
+];
+const FMT = {
+  min_db: (v) => (v <= -60 ? 'OFF' : num(v, 0) + ' dB'),
+  bark_level_db: (v) => num(v, 0) + ' dB',
+  rain_level_db: (v) => num(v, 0) + ' dB',
+  max_db: (v) => num(v, 0) + ' dB',
+  background_every_min: (v) => (v <= 0 ? 'nunca' : num(v, 0) + ' min'),
+  max_storage_mb: (v) => (v >= 1000 ? num(v / 1000, 1) + ' GB' : num(v, 0) + ' MB'),
+};
+for (const g of RACK) for (const it of g.items) FMT[it.key] = (v) => num(v, it.d) + it.unit;
+
+function buildMixer() {
+  $('#fader-scale').innerHTML = [0, -10, -20, -30, -40, -50, -60]
+    .map((d) => `<span style="top: calc(.5rem + (100% - 1rem) * ${-d / 60})">${d}</span>`).join('');
+  $('#faders').innerHTML = FADERS.map((f) => `
+    <div class="text-center">
+      <output class="d-block small num fw-semibold${f.key === 'max_db' ? ' text-danger-emphasis' : ''}" for="fd-${f.key}" data-out="${f.key}">—</output>
+      <input type="range" class="form-range fader" id="fd-${f.key}" data-key="${f.key}" min="-60" max="0" step="1">
+      <label class="d-block small fw-semibold" for="fd-${f.key}">${f.name}</label>
+      <div class="small text-body-secondary">${f.sub}</div>
+    </div>`).join('');
+}
+function buildRack() {
+  $('#rack').innerHTML = RACK.map((g) => `
+    <div class="col-md-4">
+      <h3 class="h6 small text-uppercase text-${g.color}">${g.group}</h3>
+      ${g.items.map((it) => `
+        <div class="mb-3">
+          <div class="d-flex justify-content-between">
+            <label class="form-label small fw-semibold mb-0" for="rk-${it.key}">${it.name}</label>
+            <output class="small num" for="rk-${it.key}" data-out="${it.key}">—</output>
+          </div>
+          <input type="range" class="form-range" id="rk-${it.key}" data-key="${it.key}" min="${it.min}" max="${it.max}" step="${it.step}" aria-describedby="rk-${it.key}-help">
+          <div class="form-text" id="rk-${it.key}-help">${it.help}</div>
+        </div>`).join('')}
+    </div>`).join('');
+}
+
+function renderConfig() {
+  if (!cfg) return;
+  const active = document.activeElement;
   for (const el of $$('[data-key]')) {
-    const k = el.dataset.key;
-    if (el.type === 'checkbox') el.checked = !!cfg[k]; else el.value = cfg[k];
+    const v = cfg[el.dataset.key];
+    if (v === undefined) continue;
+    if (el.type === 'checkbox') el.checked = !!v;
+    else if (el !== active || !dragging) el.value = v;
   }
-  renderOutputs(); renderColors(); renderCal();
-}
-function renderOutputs() {
   for (const o of $$('[data-out]')) {
-    const v = cfg[o.dataset.out];
-    o.textContent = (Number.isInteger(v) ? v : v.toFixed(o.dataset.out === 'rain_follow' ? 1 : 2)) + (o.dataset.unit || '');
+    const k = o.dataset.out, v = cfg[k];
+    if (v !== undefined) o.textContent = (FMT[k] || ((x) => String(x)))(v);
   }
-  const m = $$('[data-out="min_db"]')[0]; if (cfg.min_db <= -60) m.textContent = 'off';
+  for (const r of $$('#colors input')) r.checked = r.value === cfg.color;
+  const pw = $('#btn-power');
+  pw.className = `btn touch ${cfg.enabled ? 'btn-success' : 'btn-outline-secondary'}`;
+  pw.setAttribute('aria-pressed', String(!!cfg.enabled));
+  pw.querySelector('span').textContent = cfg.enabled ? 'Ligado' : 'Desligado';
+  $('#modal-cal-max').textContent = num(cfg.max_db, 0) + ' dB';
+  const cal = cfg.calibration;
+  $('#cal-warn').classList.toggle('d-none', !!cal);
+  const cb = $('#cal-badge');
+  cb.className = `badge ${cal ? 'text-bg-secondary' : 'text-bg-warning'}`;
+  cb.textContent = cal
+    ? 'calibrado ' + new Date(cal.created_ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+    : 'sem calibração';
+  renderReact();
+  renderStorage();
 }
-function renderColors() {
-  for (const b of $$('#colors button')) b.classList.toggle('sel', b.dataset.color === cfg.color);
-}
-function renderCal() {
-  $('#cal-warn').hidden = !!cfg.calibration;
-  $('#cal-info').textContent = cfg.calibration
-    ? 'Última calibração: ' + new Date(cfg.calibration.created_ms).toLocaleString('pt-BR') : '';
-}
-function scheduleSave() {
+
+let saveTimer = null, saving = Promise.resolve(), dragging = false;
+function scheduleSave(delay = 300) {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    const r = await fetch('/api/config', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cfg) });
-    cfg = await r.json(); renderOutputs();
-  }, 350);
+  saveTimer = setTimeout(saveNow, delay);
 }
-for (const el of $$('[data-key]')) {
-  el.addEventListener('input', () => {
-    cfg[el.dataset.key] = el.type === 'checkbox' ? el.checked : parseFloat(el.value);
-    renderOutputs(); scheduleSave();
+function saveNow() {
+  clearTimeout(saveTimer);
+  const body = JSON.stringify(cfg);
+  const sentReact = cfg.react !== undefined;
+  saving = saving.then(async () => {
+    try {
+      const fresh = await api('/api/config', { method: 'PUT', headers: { 'content-type': 'application/json' }, body });
+      if (sentReact && fresh.react === undefined && !reactWarned) {
+        reactWarned = true;
+        toast('Esta versão do programa ainda não guarda a escolha mascarar/ignorar.', 'warning');
+      }
+      cfg = fresh;
+      renderConfig();
+    } catch (e) {
+      toast('Não consegui salvar a configuração: ' + e.message, 'danger');
+    }
   });
+  return saving;
 }
-for (const b of $$('#colors button')) b.onclick = () => { cfg.color = b.dataset.color; renderColors(); scheduleSave(); };
-$('#btn-cal').onclick = () => fetch('/api/calibrate', { method: 'POST' });
-$('#btn-rec').onclick = async () => { await fetch('/api/record', { method: 'POST' }); setTimeout(loadClips, 800); };
+let reactWarned = false;
 
-// ---------------------------------------------------------------- status
-const pct = (v, lo, hi) => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100)) + '%';
-let wasCalibrating = false;
-async function poll() {
-  try {
-    const s = await (await fetch('/api/status')).json();
-    $('#devices').textContent = s.input_device ? `🎤 ${s.input_device}  →  🔈 ${s.output_device}` : '';
-    const st = $('#state');
-    if (s.calibrating) { st.textContent = 'calibrando: ' + s.calibrating; st.className = 'pill cal'; }
-    else if (!cfg.enabled) { st.textContent = 'desligado'; st.className = 'pill'; }
-    else if (s.gain_db > -90) { st.textContent = 'mascarando'; st.className = 'pill on'; }
-    else { st.textContent = 'em espera'; st.className = 'pill'; }
-    $('#btn-cal').disabled = !!s.calibrating;
-    if (wasCalibrating && !s.calibrating) loadConfig();
-    wasCalibrating = !!s.calibrating;
-
-    $('#gain-txt').textContent = s.gain_db > -90 ? s.gain_db.toFixed(1) + ' dBFS' : 'mudo';
-    $('#gain-fill').style.width = pct(s.gain_db, -70, 0);
-    $('#target-tick').style.left = pct(s.target_db, -70, 0);
-    $('#bark-txt').textContent = s.bark_score_db.toFixed(1) + ' dB';
-    $('#bark-fill').style.width = pct(s.bark_score_db, 0, 40);
-    $('#bark-tick').style.left = pct(cfg.bark_sensitivity_db, 0, 40);
-    $('#ev-bark').classList.toggle('active', s.bark_active);
-    $('#bark-sub').textContent = (s.bark_active ? 'detectado agora · ' : '') + `${s.bark_count} desde que abriu`;
-    const rx = s.rain_excess_db;
-    $('#rain-txt').textContent = rx == null ? 'precisa calibrar' : rx.toFixed(1) + ' dB';
-    $('#rain-fill').style.width = rx == null ? '0' : pct(rx, -5, 30);
-    $('#rain-tick').style.left = pct(cfg.rain_threshold_db, -5, 30);
-    $('#ev-rain').classList.toggle('active', s.rain_active);
-    $('#rain-sub').textContent = rx == null ? 'sem calibração' : (s.rain_active ? 'chovendo' : 'não detectada');
-    drawSpectrum(s);
-  } catch (e) {
-    $('#state').textContent = 'sem conexão com o programa'; $('#state').className = 'pill cal';
-  }
-}
-function drawSpectrum(s) {
-  const c = $('#spec'), dpr = devicePixelRatio || 1;
-  const w = c.clientWidth, h = c.clientHeight;
-  if (c.width !== w * dpr) { c.width = w * dpr; c.height = h * dpr; }
-  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-  const css = getComputedStyle(document.documentElement);
-  const n = s.bands_db.length; if (!n) return;
-  const bw = w / n;
-  s.bands_db.forEach((db, i) => {
-    const f = s.band_freqs[i], inBark = f >= 400 && f <= 4000;
-    const v = Math.max(0, Math.min(1, (db + 110) / 80));
-    g.fillStyle = css.getPropertyValue(inBark ? '--bark' : '--muted');
-    g.globalAlpha = inBark ? 0.85 : 0.45;
-    g.fillRect(i * bw + 1, h - v * h, bw - 2, v * h);
-  });
-  g.globalAlpha = 1;
-}
-
-// ---------------------------------------------------------------- amostras
-async function loadClips() {
-  const f = $('#filter').value;
-  const d = await (await fetch('/api/clips?label=' + encodeURIComponent(f))).json();
-  labels = d.labels;
-  if ($('#filter').options.length <= 2) {
-    for (const l of labels) $('#filter').add(new Option(l, l));
-  }
-  $('#counts').innerHTML = Object.entries(d.counts).map(([k, v]) => `<span class="chip">${k}: <b>${v}</b></span>`).join('')
-    || '<span class="chip">nenhuma amostra ainda</span>';
-  $('#store-info').textContent = `${d.total} amostras · ${d.storage_mb.toFixed(1)} MB em ${d.dir}`;
-  const tb = $('#clips');
-  if (!d.clips.length) { tb.innerHTML = '<tr><td class="empty">Nada aqui.</td></tr>'; return; }
-  tb.innerHTML = '';
-  for (const c of d.clips) {
-    const tr = document.createElement('tr');
-    const when = new Date(c.created_ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    tr.innerHTML = `
-      <td class="when">${when}<br><span class="tag">${c.duration_s.toFixed(1)} s</span></td>
-      <td>${c.triggers.map(t => `<span class="tag">${t}</span>`).join('')}
-          ${c.suggested ? `<br><small style="color:var(--muted)">sugerido: ${c.suggested}</small>` : ''}</td>
-      <td><audio controls preload="none" src="/api/clips/${c.id}/audio"></audio></td>
-      <td><div class="labels">${labels.map(l => `<button class="small${c.label === l ? ' sel' : ''}" data-l="${l}">${l}</button>`).join('')}</div></td>
-      <td><button class="small danger" data-del>apagar</button></td>`;
-    tr.querySelectorAll('[data-l]').forEach(b => b.onclick = async () => {
-      const l = c.label === b.dataset.l ? null : b.dataset.l;
-      await fetch(`/api/clips/${c.id}/label`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label: l }) });
-      c.label = l;
-      tr.querySelectorAll('[data-l]').forEach(x => x.classList.toggle('sel', x.dataset.l === l));
-      refreshCounts();
+function bindConfigInputs() {
+  for (const el of $$('[data-key]')) {
+    el.addEventListener('pointerdown', () => { dragging = true; });
+    el.addEventListener('pointerup', () => { dragging = false; });
+    el.addEventListener('input', () => {
+      cfg[el.dataset.key] = el.type === 'checkbox' ? el.checked : parseFloat(el.value);
+      const o = $(`[data-out="${el.dataset.key}"]`);
+      if (o) o.textContent = (FMT[el.dataset.key] || String)(cfg[el.dataset.key]);
+      scheduleSave();
     });
-    tr.querySelector('[data-del]').onclick = async () => { await fetch(`/api/clips/${c.id}`, { method: 'DELETE' }); tr.remove(); refreshCounts(); };
-    tb.appendChild(tr);
+    el.addEventListener('change', () => { dragging = false; scheduleSave(50); });
+  }
+  for (const r of $$('#colors input')) r.addEventListener('change', () => { cfg.color = r.value; saveNow(); });
+  $('#btn-power').addEventListener('click', () => { cfg.enabled = !cfg.enabled; renderConfig(); saveNow(); });
+}
+
+// ------------------------------------------------------------------ transporte
+async function recordNow() {
+  try {
+    await post('/api/record');
+    toast('Guardando os últimos 10 s do microfone.', 'secondary');
+  } catch (e) { toast('Falha ao gravar: ' + e.message, 'danger'); }
+}
+$('#btn-rec').addEventListener('click', recordNow);
+$('#btn-rec2').addEventListener('click', recordNow);
+$('#btn-cal-go').addEventListener('click', async () => {
+  bootstrap.Modal.getOrCreateInstance('#modal-cal').hide();
+  try { await post('/api/calibrate'); } catch (e) { toast('Falha ao calibrar: ' + e.message, 'danger'); }
+});
+
+// ------------------------------------------------------------------ dispositivos
+let devicesOk = false;
+async function loadDevices() {
+  let d = null;
+  try { d = await api('/api/devices'); } catch { d = null; }
+  devicesOk = !!(d && d.available);
+  $('#devices').classList.toggle('d-none', !devicesOk);
+  $('#devices-ro').classList.toggle('d-none', devicesOk);
+  if (!devicesOk) return;
+  const fill = (sel, list, def, chosen) => {
+    const opts = [`<option value="">Padrão do sistema${def ? ' (' + esc(def) + ')' : ''}</option>`];
+    const names = new Set();
+    for (const dev of list || []) {
+      names.add(dev.name);
+      opts.push(`<option value="${esc(dev.name)}">${esc(dev.description || dev.name)}</option>`);
+    }
+    if (chosen && !names.has(chosen)) opts.push(`<option value="${esc(chosen)}">${esc(chosen)} (não encontrado)</option>`);
+    sel.innerHTML = opts.join('');
+    sel.value = chosen || '';
+  };
+  fill($('#sel-input'), d.inputs, d.default_input, cfg.input_device);
+  fill($('#sel-output'), d.outputs, d.default_output, cfg.output_device);
+}
+for (const [id, key, what] of [['#sel-input', 'input_device', 'Entrada'], ['#sel-output', 'output_device', 'Saída']]) {
+  $(id).addEventListener('change', async (ev) => {
+    cfg[key] = ev.target.value || null;
+    await saveNow();
+    toast(`${what} trocada. A calibração foi descartada: calibre de novo num momento calmo.`, 'warning');
+    setTimeout(loadDevices, 1500);
+  });
+}
+
+// ------------------------------------------------------------------ histórico (linha do tempo)
+const HIST_MS = 310_000;
+const hist = [];           // um item por poll
+const events = new Map();  // eventos acumulados (status.events traz só os recentes)
+let zoomS = 60;
+for (const r of $$('#zoom input')) r.addEventListener('change', () => { zoomS = +r.value; drawTimeline(); });
+
+function record(s) {
+  const now = Date.now();
+  const ignored = [];
+  const c = s.classifier;
+  if (c && c.ready && Array.isArray(c.categories)) {
+    const react = reactMap();
+    for (const k of c.categories) if (k.score >= 0.5 && !react[k.key] && k.key !== 'calmo') ignored.push(k.key);
+  }
+  hist.push({
+    t: now, mic: s.input_db, bs: s.bark_score_db, ba: s.bark_active,
+    rx: s.rain_excess_db, ra: s.rain_active, g: s.gain_db, tg: s.target_db,
+    mx: cfg ? cfg.max_db : null, sens: cfg ? cfg.bark_sensitivity_db : null,
+    thr: cfg ? cfg.rain_threshold_db : null, rec: s.recording_clip, ign: ignored,
+  });
+  while (hist.length && hist[0].t < now - HIST_MS) hist.shift();
+  for (const e of s.events || []) events.set(`${e.t_ms}|${e.kind}|${e.source}`, e);
+  for (const [k, e] of events) if (e.t_ms < now - HIST_MS) events.delete(k);
+}
+
+let COL = {};
+function readColors() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (n) => cs.getPropertyValue(n).trim();
+  COL = {
+    warning: v('--bs-warning'), info: v('--bs-info'), success: v('--bs-success'), danger: v('--bs-danger'),
+    text: v('--bs-body-color'), muted: v('--bs-secondary-color'), border: v('--bs-border-color'),
+    grid: v('--bs-border-color-translucent'), bg: v('--bs-body-bg'),
+    warningRgb: v('--bs-warning-rgb'), infoRgb: v('--bs-info-rgb'), successRgb: v('--bs-success-rgb'),
+    dangerRgb: v('--bs-danger-rgb'), secondaryRgb: v('--bs-secondary-rgb'),
+  };
+}
+const rgba = (rgb, a) => `rgba(${rgb}, ${a})`;
+
+// Ajusta o canvas ao tamanho em CSS e ao devicePixelRatio.
+function ctx2d(canvas) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const g = canvas.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  return { g, w, h };
+}
+
+function drawTimeline() {
+  const now = Date.now(), span = zoomS * 1000;
+  const x = (t, w) => w * (1 - (now - t) / span);
+  const vis = hist.filter((p) => p.t >= now - span - 1000);
+  const step = (w) => Math.max(1, w * 250 / span + 0.5);
+  const gridLines = (g, w, h) => {
+    g.strokeStyle = COL.grid; g.lineWidth = 1;
+    for (let k = 1; k < 6; k++) { const gx = Math.round(w * k / 6) + 0.5; g.beginPath(); g.moveTo(gx, 0); g.lineTo(gx, h); g.stroke(); }
+  };
+  const regions = (g, w, h, pred, fill, y0 = 0, y1 = h) => {
+    g.fillStyle = fill;
+    for (let i = 0; i < vis.length; i++) if (pred(vis[i])) g.fillRect(x(vis[i].t, w), y0, step(w), y1 - y0);
+  };
+
+  // eixo
+  {
+    const { g, w, h } = ctx2d($('#tl-axis'));
+    g.fillStyle = COL.muted; g.font = '11px system-ui, sans-serif'; g.textBaseline = 'middle';
+    for (let k = 0; k <= 6; k++) {
+      if (w < 420 && k % 2 && k !== 6) continue;
+      const gx = w * k / 6, secs = zoomS * (6 - k) / 6;
+      const label = k === 6 ? 'agora' : (zoomS >= 300 ? `-${Math.round(secs / 60 * 10) / 10} min`.replace('.', ',') : `-${Math.round(secs)} s`);
+      g.textAlign = k === 0 ? 'left' : k === 6 ? 'right' : 'center';
+      g.fillText(label, k === 0 ? gx + 4 : k === 6 ? gx - 4 : gx, h / 2);
+    }
+  }
+  // microfone
+  {
+    const { g, w, h } = ctx2d($('#tl-mic'));
+    gridLines(g, w, h);
+    regions(g, w, h, (p) => p.rec, rgba(COL.dangerRgb, 0.18));
+    g.fillStyle = COL.muted;
+    for (const p of vis) {
+      const a = clamp((p.mic + 90) / 80, 0, 1) * (h / 2 - 2);
+      g.fillRect(x(p.t, w), h / 2 - a, step(w), Math.max(1, 2 * a));
+    }
+  }
+  // latido: instante detectado (forte) + manter (fraco)
+  {
+    const { g, w, h } = ctx2d($('#tl-bark'));
+    gridLines(g, w, h);
+    regions(g, w, h, (p) => p.ba, rgba(COL.warningRgb, 0.25), 6, h - 6);
+    regions(g, w, h, (p) => p.ba && p.sens != null && p.bs >= p.sens, COL.warning, 6, h - 6);
+    g.fillStyle = COL.text;
+    for (const e of events.values()) {
+      if (e.kind !== 'latido' || e.t_ms < now - span) continue;
+      g.fillRect(x(e.t_ms, w) - 0.5, 0, 1.5, 6);
+    }
+  }
+  // chuva: curva acima do ambiente + limiar
+  {
+    const { g, w, h } = ctx2d($('#tl-rain'));
+    gridLines(g, w, h);
+    regions(g, w, h, (p) => p.ra, rgba(COL.infoRgb, 0.25));
+    const y = (v) => h - 2 - clamp((v + 5) / 35, 0, 1) * (h - 4);
+    g.strokeStyle = COL.info; g.lineWidth = 1.5; g.beginPath();
+    let open = false;
+    for (const p of vis) {
+      if (p.rx == null) { open = false; continue; }
+      const px = x(p.t, w), py = y(p.rx);
+      open ? g.lineTo(px, py) : g.moveTo(px, py);
+      open = true;
+    }
+    g.stroke();
+    if (cfg) {
+      g.setLineDash([4, 4]); g.strokeStyle = COL.muted; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(0, y(cfg.rain_threshold_db)); g.lineTo(w, y(cfg.rain_threshold_db)); g.stroke();
+      g.setLineDash([]);
+    }
+  }
+  // outros sons (ignorados)
+  {
+    const { g, w, h } = ctx2d($('#tl-other'));
+    gridLines(g, w, h);
+    regions(g, w, h, (p) => p.ign && p.ign.length, rgba(COL.secondaryRgb, 0.45), 8, h - 8);
+    g.font = '11px system-ui, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left';
+    let lastX = -1e9;
+    for (const e of [...events.values()].sort((a, b) => a.t_ms - b.t_ms)) {
+      if (e.action !== 'ignorado' || e.t_ms < now - span) continue;
+      const ex = x(e.t_ms, w);
+      g.fillStyle = COL.muted; g.fillRect(ex - 1, 4, 2, h - 8);
+      const label = catLabel(e.kind);
+      if (ex > lastX) { g.fillStyle = COL.text; g.fillText(label, ex + 4, h / 2); lastX = ex + g.measureText(label).width + 12; }
+    }
+  }
+  // mascaramento: volume, alvo e teto
+  {
+    const { g, w, h } = ctx2d($('#tl-mask'));
+    gridLines(g, w, h);
+    const y = (v) => 4 + (clamp(v, -70, 0) / -70) * (h - 8);
+    if (vis.length) {
+      g.beginPath(); g.moveTo(x(vis[0].t, w), h);
+      for (const p of vis) g.lineTo(x(p.t, w), y(p.g <= MUTE ? -70 : p.g));
+      g.lineTo(x(vis[vis.length - 1].t, w), h); g.closePath();
+      g.fillStyle = rgba(COL.successRgb, 0.2); g.fill();
+      g.beginPath();
+      vis.forEach((p, i) => { const py = y(p.g <= MUTE ? -70 : p.g); i ? g.lineTo(x(p.t, w), py) : g.moveTo(x(p.t, w), py); });
+      g.strokeStyle = COL.success; g.lineWidth = 1.5; g.stroke();
+      g.beginPath();
+      vis.forEach((p, i) => { const py = y(p.tg <= MUTE ? -70 : p.tg); i ? g.lineTo(x(p.t, w), py) : g.moveTo(x(p.t, w), py); });
+      g.setLineDash([2, 3]); g.strokeStyle = COL.muted; g.lineWidth = 1; g.stroke(); g.setLineDash([]);
+    }
+    if (cfg) {
+      const ty = y(cfg.max_db);
+      g.setLineDash([6, 4]); g.strokeStyle = COL.danger; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(0, ty); g.lineTo(w, ty); g.stroke(); g.setLineDash([]);
+      g.fillStyle = COL.danger; g.font = '11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'bottom';
+      g.fillText('teto ' + num(cfg.max_db, 0) + ' dB', 4, ty - 2);
+    }
   }
 }
-async function refreshCounts() {
-  const d = await (await fetch('/api/clips?limit=0')).json();
-  $('#counts').innerHTML = Object.entries(d.counts).map(([k, v]) => `<span class="chip">${k}: <b>${v}</b></span>`).join('');
-}
-$('#filter').onchange = loadClips;
-$('#btn-refresh').onclick = loadClips;
 
-loadConfig().then(() => { poll(); setInterval(poll, 250); loadClips(); });
+// ------------------------------------------------------------------ espectro
+function drawSpectrum(s) {
+  const { g, w, h } = ctx2d($('#spec'));
+  const f = s.band_freqs || [], b = s.bands_db || [];
+  const n = Math.min(f.length, b.length);
+  const LO_DB = -110, HI_DB = -30, padL = 30, padB = 16;
+  const pw = w - padL, ph = h - padB;
+  const y = (d) => ph - clamp((d - LO_DB) / (HI_DB - LO_DB), 0, 1) * ph;
+  // grade de dB
+  g.font = '10px system-ui, sans-serif'; g.fillStyle = COL.muted; g.textAlign = 'right'; g.textBaseline = 'middle';
+  g.strokeStyle = COL.grid; g.lineWidth = 1;
+  for (let d = -100; d <= -40; d += 20) {
+    const gy = Math.round(y(d)) + 0.5;
+    g.beginPath(); g.moveTo(padL, gy); g.lineTo(w, gy); g.stroke();
+    g.fillText(String(d), padL - 4, gy);
+  }
+  if (n < 2) return;
+  // frequências em escala log, deduzidas dos centros das bandas
+  const r = f[1] / f[0], lo = f[0] / Math.sqrt(r), hi = lo * Math.pow(r, n);
+  const fx = (hz) => padL + pw * Math.log(hz / lo) / Math.log(hi / lo);
+  g.fillStyle = rgba(COL.warningRgb, 0.08);
+  g.fillRect(fx(400), 0, fx(4000) - fx(400), ph);
+  const bw = pw / n;
+  for (let i = 0; i < n; i++) {
+    const inBark = f[i] >= 400 && f[i] <= 4000;
+    g.fillStyle = inBark ? COL.warning : COL.muted;
+    g.globalAlpha = inBark ? 0.9 : 0.55;
+    const top = y(b[i]);
+    g.fillRect(padL + i * bw + 1, top, Math.max(1, bw - 2), ph - top);
+  }
+  g.globalAlpha = 1;
+  g.fillStyle = COL.muted; g.textAlign = 'center'; g.textBaseline = 'bottom';
+  for (const [hz, lab] of [[125, '125'], [250, '250'], [500, '500'], [1000, '1k'], [2000, '2k'], [4000, '4k'], [8000, '8k']]) {
+    if (hz < lo || hz > hi) continue;
+    g.fillText(lab, fx(hz), h);
+  }
+}
+
+// ------------------------------------------------------------------ classificador
+const reactMap = () => Object.assign({}, REACT_DEFAULT, (cfg && cfg.react) || {});
+function renderReact() {
+  const react = reactMap();
+  for (const b of $$('#cls-list [data-react]')) {
+    const on = !!react[b.dataset.react];
+    b.className = `btn btn-sm touch ${on ? 'btn-success' : 'btn-outline-secondary'}`;
+    b.setAttribute('aria-pressed', String(on));
+    b.textContent = on ? 'mascarar' : 'ignorar';
+    b.setAttribute('aria-label', (on ? 'Mascarar quando detectar ' : 'Ignorar ') + catLabel(b.dataset.react) + '. Clique para trocar.');
+  }
+}
+function buildClassifier() {
+  $('#cls-list').innerHTML = CATS.map((c) => `
+    <li class="list-group-item px-0 d-flex align-items-center gap-3">
+      <span class="small fw-semibold cls-name">${c.label}</span>
+      <div class="thr-wrap flex-grow-1">
+        <div class="progress" role="progressbar" aria-label="Confiança: ${c.label}" data-pb="${c.key}" aria-valuemin="0" aria-valuemax="100">
+          <div class="progress-bar bg-${c.color}" data-bar="${c.key}" style="width:0"></div>
+        </div>
+        <div class="thr" style="left: 50%"></div>
+      </div>
+      <span class="small num text-end" style="width: 3rem" data-pct="${c.key}">—</span>
+      ${c.key === 'calmo' ? '<span style="width: 5.5rem"></span>' : `<button type="button" class="btn btn-sm touch" style="width: 5.5rem" data-react="${c.key}"></button>`}
+    </li>`).join('');
+  for (const b of $$('#cls-list [data-react]')) {
+    b.addEventListener('click', () => {
+      const react = reactMap();
+      react[b.dataset.react] = !react[b.dataset.react];
+      cfg.react = react;
+      renderReact();
+      saveNow();
+    });
+  }
+  renderReact();
+}
+const fmtTime = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const fmtScore = (e) => (e.source === 'energia' && Math.abs(e.score) > 1 ? db(e.score) : Math.round(e.score * 100) + '%');
+
+function renderClassifier(s) {
+  const c = s.classifier;
+  const ready = !!(c && c.ready && Array.isArray(c.categories));
+  $('#cls-model').textContent = ready ? `Modelo: ${c.model || 'YAMNet'} + detector por energia` : 'Modelo: detector por energia';
+  const off = $('#cls-off');
+  off.classList.toggle('d-none', ready);
+  if (!ready) {
+    off.innerHTML = '<i class="bi bi-info-circle me-1" aria-hidden="true"></i>Modelo de classificação não carregado'
+      + (c && c.error ? `: <span class="font-monospace">${esc(c.error)}</span>` : '.')
+      + ' Por enquanto só o detector por energia (latido e chuva) está ativo.';
+  }
+  const scores = {};
+  if (ready) for (const k of c.categories) scores[k.key] = k.score;
+  for (const k of CATS) {
+    const v = scores[k.key];
+    const bar = $(`[data-bar="${k.key}"]`);
+    bar.style.width = v == null ? '0' : pct(v, 0, 1) + '%';
+    bar.classList.toggle('opacity-50', v != null && v < 0.5);
+    $(`[data-pb="${k.key}"]`).setAttribute('aria-valuenow', v == null ? '0' : String(Math.round(v * 100)));
+    $(`[data-pct="${k.key}"]`).textContent = v == null ? '—' : Math.round(v * 100) + '%';
+  }
+  // "Ouvindo agora": classificador se houver; senão, o detector por energia.
+  let nowLabel = '—', nowSub = '', nowKey = null;
+  if (ready) {
+    const best = [...c.categories].sort((a, b) => b.score - a.score)[0];
+    if (best) {
+      nowKey = best.key;
+      nowLabel = best.label || catLabel(best.key);
+      const others = c.categories.filter((k) => k !== best && k.score >= 0.5 && k.key !== 'calmo')
+        .map((k) => `+ ${(k.label || catLabel(k.key)).toLowerCase()} ${Math.round(k.score * 100)}%`);
+      const age = c.updated_ms ? Math.max(0, Math.round((Date.now() - c.updated_ms) / 1000)) : null;
+      nowSub = `${Math.round(best.score * 100)}% de confiança` + (age != null ? ` · há ${age} s` : '') + (others.length ? ' · ' + others.join(', ') : '');
+    }
+    const top = (c.top || []).slice(0, 5);
+    $('#cls-top').classList.toggle('d-none', !top.length);
+    $('#cls-top').textContent = top.length ? `${c.model || 'YAMNet'}: ` + top.map((t) => `${t.label} ${Math.round(t.score * 100)}%`).join(' · ') : '';
+  } else {
+    $('#cls-top').classList.add('d-none');
+    if (s.bark_active) { nowKey = 'latido'; nowLabel = 'Latido'; nowSub = `${db(s.bark_score_db)} acima do fundo (detector por energia)`; }
+    else if (s.rain_active) { nowKey = 'chuva'; nowLabel = 'Chuva'; nowSub = `${db(s.rain_excess_db ?? 0)} acima do ambiente (detector por energia)`; }
+    else { nowLabel = 'Nada detectado'; nowSub = 'detector por energia'; }
+  }
+  const nowEl = $('#cls-now');
+  nowEl.textContent = nowLabel;
+  nowEl.className = 'fs-4 fw-semibold' + (nowKey === 'latido' ? ' text-warning' : nowKey === 'chuva' ? ' text-info' : '');
+  $('#cls-now-sub').textContent = nowSub;
+  const act = $('#cls-action');
+  if (nowKey && nowKey !== 'calmo' && cfg) {
+    const on = reactMap()[nowKey];
+    const lvl = nowKey === 'latido' ? cfg.bark_level_db : nowKey === 'chuva' ? cfg.rain_level_db : null;
+    act.innerHTML = on
+      ? `<span class="text-success">Ação: mascarar com ruído ${esc(cfg.color)}${lvl != null ? ' a ' + num(lvl, 0) + ' dB' : ''}</span>`
+      : '<span class="text-body-secondary">Ação: ignorar</span>';
+  } else act.textContent = '';
+
+  // últimas detecções
+  const evs = (s.events || []).slice(0, 8);
+  $('#ev-list').innerHTML = evs.length ? evs.map((e) => `
+    <li class="list-group-item px-0 d-flex align-items-center gap-2">
+      <span class="num text-body-secondary">${fmtTime(e.t_ms)}</span>
+      <span class="fw-semibold${e.kind === 'latido' ? ' text-warning' : e.kind === 'chuva' ? ' text-info' : ''}">${esc(catLabel(e.kind))}</span>
+      <span class="num">${esc(fmtScore(e))}</span>
+      <span class="badge text-bg-secondary">${esc(e.source)}</span>
+      <span class="ms-auto ${e.action === 'mascarou' ? 'text-success' : 'text-body-secondary'}">${e.action === 'mascarou'
+        ? 'mascarou' + (e.level_db != null ? ' → ' + num(e.level_db, 0) + ' dB' : '') : 'ignorado'}</span>
+    </li>`).join('') : '<li class="list-group-item px-0 text-body-secondary">Nenhuma detecção ainda.</li>';
+}
+
+// ------------------------------------------------------------------ status
+let lastClipsSaved = null, wasCalibrating = false;
+function renderStatus(s) {
+  const muted = s.gain_db <= MUTE;
+  let state, stateCls;
+  if (s.calibrating) { state = 'calibrando'; stateCls = 'text-warning'; }
+  else if (cfg && !cfg.enabled) { state = 'desligado'; stateCls = 'text-body-secondary'; }
+  else if (!muted) { state = 'mascarando'; stateCls = 'text-success'; }
+  else { state = 'em espera'; stateCls = 'text-body-secondary'; }
+  const st = $('#lcd-state');
+  st.textContent = state; st.className = stateCls;
+  const gain = $('#lcd-gain');
+  gain.textContent = muted ? 'mudo' : num(s.gain_db, 1) + ' dB';
+  gain.className = 'lcd-main num text-nowrap ' + (muted ? 'text-body-secondary' : 'text-success');
+  $('#lcd-sub').textContent = `alvo ${s.target_db <= MUTE ? 'mudo' : num(s.target_db, 0)} · ${cfg ? cfg.color : ''}`
+    + (s.sample_rate ? ` · ${num(s.sample_rate / 1000, 1)} kHz` : '');
+
+  const bb = $('#badge-bark'), br = $('#badge-rain');
+  bb.className = `badge rounded-pill ${s.bark_active ? 'text-bg-warning' : 'text-bg-secondary opacity-50'}`;
+  br.className = `badge rounded-pill ${s.rain_active ? 'text-bg-info' : 'text-bg-secondary opacity-50'}`;
+  $('#badge-recclip').classList.toggle('d-none', !s.recording_clip);
+
+  const calBtn = $('#btn-cal');
+  calBtn.disabled = !!s.calibrating;
+  if (s.calibrating) {
+    setAlert('al-cal', `<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+      <span>Calibrando: ${esc(s.calibrating)}. Não faça barulho perto do microfone.</span>`, 'warning');
+  } else setAlert('al-cal', null);
+  if (wasCalibrating && !s.calibrating) loadConfig();
+  wasCalibrating = !!s.calibrating;
+
+  setAlert('al-err', s.last_error ? `<i class="bi bi-exclamation-triangle" aria-hidden="true"></i><span>${esc(s.last_error)}</span>` : null, 'danger');
+
+  if (!devicesOk) {
+    $('#devices-ro').innerHTML = s.input_device
+      ? `<i class="bi bi-mic" aria-hidden="true"></i> ${esc(s.input_device)} &nbsp;→&nbsp; <i class="bi bi-speaker" aria-hidden="true"></i> ${esc(s.output_device)}` : '';
+  }
+
+  // faixas da linha do tempo
+  $('#tl-mic-sub').textContent = num(s.input_db, 0) + ' dB' + (s.recording_clip ? ' · gravando' : '');
+  if (cfg) {
+    $('#tl-bark-sub').textContent = `${s.bark_count} ${s.bark_count === 1 ? 'latido' : 'latidos'} · limiar ${num(cfg.bark_sensitivity_db, 0)} dB`;
+    $('#tl-rain-sub').textContent = s.rain_excess_db == null ? 'sem calibração' : `${db(s.rain_excess_db)} · limiar ${num(cfg.rain_threshold_db, 0)}`;
+    $('#tl-mask-sub').textContent = `ruído ${cfg.color}`;
+  }
+
+  // indicadores do analisador
+  $('#ind-bark-val').textContent = db(s.bark_score_db);
+  $('#ind-bark').style.width = pct(s.bark_score_db, 0, 40) + '%';
+  $('#ind-bark-pb').setAttribute('aria-valuenow', num(s.bark_score_db, 1));
+  const rx = s.rain_excess_db;
+  $('#ind-rain-val').textContent = rx == null ? 'precisa calibrar' : db(rx);
+  $('#ind-rain').style.width = rx == null ? '0' : pct(rx, -5, 30) + '%';
+  $('#ind-rain-pb').setAttribute('aria-valuenow', rx == null ? '-5' : num(rx, 1));
+  if (cfg) {
+    $('#ind-bark-thr').style.left = pct(cfg.bark_sensitivity_db, 0, 40) + '%';
+    $('#ind-rain-thr').style.left = pct(cfg.rain_threshold_db, -5, 30) + '%';
+    $('#ind-bark-sub').textContent = `acima do fundo · limiar ${num(cfg.bark_sensitivity_db, 0)} dB · ${s.bark_count} desde que abriu`;
+    $('#ind-rain-sub').textContent = rx == null ? 'sem calibração' : `acima do ambiente calmo · limiar ${num(cfg.rain_threshold_db, 0)} dB`;
+  }
+
+  // medidores
+  const meter = (id, v) => {
+    const off = v <= MUTE;
+    const el = $(`#${id} > div`);
+    el.style.height = off ? '0' : pct(v, -70, 0) + '%';
+    el.classList.toggle('hot', !off && v > -6);
+    $(`#${id}`).setAttribute('aria-valuenow', off ? '-70' : num(v, 1));
+    $(`#${id}-val`).textContent = off ? '-∞' : num(v, 0);
+  };
+  meter('m-in', s.input_db);
+  meter('m-out', s.gain_db);
+
+  if (lastClipsSaved !== null && s.clips_saved !== lastClipsSaved) loadClips();
+  lastClipsSaved = s.clips_saved;
+}
+
+let polling = false;
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    const s = await api('/api/status');
+    last = s;
+    if (!online) { online = true; setAlert('al-conn', null); }
+    record(s);
+    renderStatus(s);
+    renderClassifier(s);
+    drawSpectrum(s);
+    drawTimeline();
+  } catch (e) {
+    if (online || last === null) {
+      online = false;
+      setAlert('al-conn', '<i class="bi bi-plug" aria-hidden="true"></i><span>Sem conexão com o programa. Tentando de novo…</span>', 'danger');
+      $('#lcd-state').textContent = 'sem conexão';
+      $('#lcd-state').className = 'text-danger';
+    }
+  } finally { polling = false; }
+}
+
+// ------------------------------------------------------------------ amostras
+let clipFilter = 'sem', clipData = null, labels = ['latido', 'chuva', 'normal', 'voz', 'outro'];
+const player = new Audio();
+let playingId = null;
+player.addEventListener('ended', () => { playingId = null; renderPlayButtons(); });
+player.addEventListener('pause', () => { playingId = null; renderPlayButtons(); });
+function renderPlayButtons() {
+  for (const b of $$('#clips [data-play]')) {
+    const on = b.dataset.play === playingId;
+    b.innerHTML = `<i class="bi ${on ? 'bi-stop-fill' : 'bi-play-fill'}" aria-hidden="true"></i>`;
+    b.setAttribute('aria-label', (on ? 'Parar ' : 'Ouvir ') + 'amostra de ' + b.dataset.when);
+  }
+}
+
+function renderStorage() {
+  if (!clipData || !cfg) return;
+  const used = clipData.storage_mb, max = cfg.max_storage_mb;
+  $('#storage-txt').textContent = `${FMT.max_storage_mb(used)} de ${FMT.max_storage_mb(max)}`;
+  const p = pct(used, 0, max);
+  $('#storage-bar').style.width = p + '%';
+  $('#storage-bar').className = 'progress-bar ' + (p > 90 ? 'bg-danger' : 'bg-secondary');
+  $('#storage-pb').setAttribute('aria-valuenow', String(Math.round(p)));
+}
+function renderCounts() {
+  const d = clipData;
+  const counts = d.counts || {};
+  const labeled = Object.entries(counts).filter(([k]) => k !== 'sem rótulo').reduce((a, [, v]) => a + v, 0);
+  $('#own-count').textContent = `${labeled} / ${OWN_GOAL}`;
+  $('#own-bar').style.width = pct(labeled, 0, OWN_GOAL) + '%';
+  $('#own-pb').setAttribute('aria-valuenow', String(labeled));
+  const items = [['sem', 'Sem rótulo', counts['sem rótulo'] || 0], ['', 'Todas', d.total || 0], ...labels.map((l) => [l, l, counts[l] || 0])];
+  $('#clip-filters').innerHTML = items.map(([k, name, n]) => `
+    <li class="nav-item">
+      <button type="button" class="nav-link touch${k === clipFilter ? ' active' : ''}" data-filter="${esc(k)}"${k === clipFilter ? ' aria-current="true"' : ''}>
+        ${esc(name)} <span class="badge ${k === clipFilter ? 'text-bg-light' : 'text-bg-secondary'} ms-1">${n}</span>
+      </button>
+    </li>`).join('');
+  for (const b of $$('#clip-filters [data-filter]')) b.addEventListener('click', () => { clipFilter = b.dataset.filter; loadClips(); });
+  $('#clips-dir').textContent = `${d.total} amostras em ${d.dir}`;
+  renderStorage();
+}
+function yamnetText(y) {
+  if (!y) return '';
+  const arr = Array.isArray(y) ? y : (y.top || []);
+  const parts = arr.slice(0, 3).map((t) => (typeof t === 'string' ? t : `${t.label} ${Math.round((t.score || 0) * 100)}%`));
+  return parts.length ? 'YAMNet: ' + parts.join(', ') : '';
+}
+
+async function loadClips() {
+  try {
+    clipData = await api('/api/clips?limit=200&label=' + encodeURIComponent(clipFilter));
+  } catch (e) {
+    $('#clips').innerHTML = `<tr><td colspan="6" class="text-danger">Não consegui listar as amostras: ${esc(e.message)}</td></tr>`;
+    return;
+  }
+  if (Array.isArray(clipData.labels) && clipData.labels.length) labels = clipData.labels;
+  renderCounts();
+  const tb = $('#clips');
+  if (!clipData.clips.length) {
+    tb.innerHTML = '<tr><td colspan="6" class="text-center text-body-secondary py-4">Nenhuma amostra neste filtro.</td></tr>';
+    return;
+  }
+  tb.innerHTML = clipData.clips.map((c) => {
+    const when = new Date(c.created_ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const yt = yamnetText(c.yamnet);
+    return `<tr data-id="${esc(c.id)}">
+      <td><button type="button" class="btn btn-outline-secondary btn-sm touch" data-play="${esc(c.id)}" data-when="${esc(when)}"></button></td>
+      <td class="num text-nowrap">${esc(when)}</td>
+      <td>${(c.triggers || []).map((t) => `<span class="badge ${TRIGGER_BADGE[t] || 'text-bg-secondary'} me-1">${esc(t)}</span>`).join('')}
+        ${c.suggested ? `<div class="small text-body-secondary">sugerido: ${esc(c.suggested)}</div>` : ''}
+        ${yt ? `<div class="small text-body-secondary">${esc(yt)}</div>` : ''}</td>
+      <td class="num text-nowrap">${num(c.duration_s, 1)} s</td>
+      <td><div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="Rótulo da amostra de ${esc(when)}">
+        ${labels.map((l) => `<button type="button" class="btn touch ${c.label === l ? 'btn-success' : 'btn-outline-secondary'}" data-label="${esc(l)}" aria-pressed="${c.label === l}">${esc(l)}</button>`).join('')}
+      </div></td>
+      <td class="text-end"><button type="button" class="btn btn-outline-danger btn-sm touch" data-del aria-label="Apagar amostra de ${esc(when)}"><i class="bi bi-trash3" aria-hidden="true"></i></button></td>
+    </tr>`;
+  }).join('');
+  renderPlayButtons();
+}
+
+$('#clips').addEventListener('click', async (ev) => {
+  const btn = ev.target.closest('button');
+  if (!btn) return;
+  const tr = btn.closest('tr'), id = tr.dataset.id;
+  const clip = clipData.clips.find((c) => c.id === id);
+  if (btn.dataset.play !== undefined) {
+    if (playingId === id) { player.pause(); return; }
+    player.src = `/api/clips/${encodeURIComponent(id)}/audio`;
+    player.play().then(() => { playingId = id; renderPlayButtons(); })
+      .catch((e) => toast('Não consegui tocar a amostra: ' + e.message, 'danger'));
+  } else if (btn.dataset.label !== undefined) {
+    const l = clip.label === btn.dataset.label ? null : btn.dataset.label;
+    try {
+      await post(`/api/clips/${encodeURIComponent(id)}/label`, { label: l });
+      clip.label = l;
+      for (const b of $$('[data-label]', tr)) {
+        const on = b.dataset.label === l;
+        b.className = `btn touch ${on ? 'btn-success' : 'btn-outline-secondary'}`;
+        b.setAttribute('aria-pressed', String(on));
+      }
+      refreshCounts();
+    } catch (e) { toast('Falha ao rotular: ' + e.message, 'danger'); }
+  } else if (btn.dataset.del !== undefined) {
+    if (!confirm('Apagar esta amostra? Não dá para desfazer.')) return;
+    try {
+      if (playingId === id) player.pause();
+      await api(`/api/clips/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      clipData.clips = clipData.clips.filter((c) => c.id !== id);
+      tr.remove();
+      refreshCounts();
+    } catch (e) { toast('Falha ao apagar: ' + e.message, 'danger'); }
+  }
+});
+async function refreshCounts() {
+  try {
+    const d = await api('/api/clips?limit=0');
+    clipData.counts = d.counts; clipData.total = d.total; clipData.storage_mb = d.storage_mb;
+    renderCounts();
+  } catch { /* a próxima atualização corrige */ }
+}
+
+// ------------------------------------------------------------------ início
+async function loadConfig() {
+  cfg = await api('/api/config');
+  renderConfig();
+}
+
+(async function start() {
+  readColors();
+  buildMixer();
+  buildRack();
+  buildClassifier();
+  bindConfigInputs();
+  for (;;) {
+    try { await loadConfig(); break; } catch {
+      setAlert('al-conn', '<i class="bi bi-plug" aria-hidden="true"></i><span>Sem conexão com o programa. Tentando de novo…</span>', 'danger');
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+  setAlert('al-conn', null);
+  loadDevices();
+  loadClips();
+  poll();
+  setInterval(poll, 250);
+  window.addEventListener('resize', () => { if (last) { drawSpectrum(last); drawTimeline(); } });
+})();
 </script>
 </body>
 </html>
