@@ -25,7 +25,7 @@ use rustfft::FftPlanner;
 use serde::Serialize;
 
 use crate::config::AncParams;
-use crate::dsp::{axpy, db_to_lin, dot, power_db, Delay, Rng};
+use crate::dsp::{axpy, db_to_lin, dot, power_db, Delay, Lowpass4, Rng};
 
 const CAL_SETTLE_S: f32 = 0.5;
 const CAL_S: f32 = 6.0;
@@ -36,8 +36,6 @@ const MAX_LAG_S: f32 = 1.0;
 const FIR_LEN: usize = 512;
 /// Quantas amostras do FIR ficam antes do pico da correlação.
 const FIR_PRE: usize = 64;
-/// Calibração que explica menos que isto do sinal do microfone é recusada (dB).
-const MIN_CAL_DB: f32 = 3.0;
 /// Pausa o cancelamento se ele piorar o microfone por mais que isto (dB) durante `WORSE_S`.
 const WORSE_DB: f32 = 1.5;
 const WORSE_S: f32 = 3.0;
@@ -55,6 +53,9 @@ pub struct AncControl {
     leak: AtomicU32,
     max_out: AtomicU32,
     calib_level: AtomicU32,
+    /// Qualidade mínima para aceitar a calibração (dB).
+    min_calib: AtomicU32,
+    band: AtomicU32,
     /// Nível atual do anti-ruído (dBFS), para a linha do tempo das amostras.
     pub out_db: AtomicU32,
 }
@@ -77,6 +78,8 @@ impl AncControl {
             leak: AtomicU32::new(0),
             max_out: AtomicU32::new(0),
             calib_level: AtomicU32::new(0),
+            min_calib: AtomicU32::new(0),
+            band: AtomicU32::new(0),
             out_db: AtomicU32::new((-120f32).to_bits()),
         };
         c.apply(p, enabled);
@@ -89,6 +92,8 @@ impl AncControl {
         store(&self.leak, p.leak);
         store(&self.max_out, db_to_lin(p.max_out_db));
         store(&self.calib_level, db_to_lin(p.calib_level_db));
+        store(&self.min_calib, p.min_calib_db);
+        store(&self.band, p.band_hz);
     }
 
     pub fn out_db(&self) -> f32 {
@@ -135,6 +140,7 @@ struct CalJob {
     mic: Vec<f32>,
     /// Potência do microfone no silêncio antes do chiado (para saber se ele ouviu o chiado).
     quiet_pow: f64,
+    min_db: f32,
 }
 
 struct CalResult {
@@ -160,11 +166,18 @@ pub struct Anc {
     calibrated: bool,
 
     enabled: bool,
+    /// Reduz μ quando a latência é grande (FxLMS com atraso longo diverge com passo grande).
+    mu_scale: f32,
     mu_cfg: f32,
     mu: f32,
     leak: f32,
     max_out: f32,
     calib_level: f32,
+    min_calib: f32,
+    /// Faixa tratada: o microfone e o chiado de calibração passam por um passa-baixa nela.
+    band_hz: f32,
+    lp_mic: Lowpass4,
+    lp_cal: Lowpass4,
     rng: Rng,
 
     cal_out: Vec<f32>,
@@ -187,6 +200,7 @@ pub struct Anc {
     resets: u32,
 
     meter_mic: f64,
+    meter_band: f64,
     meter_out: f64,
     meter_n: u32,
     status: Option<AncStatus>,
@@ -225,11 +239,16 @@ impl Anc {
             fxhist: Delay::new(p.ctrl_taps),
             calibrated: false,
             enabled: false,
+            mu_scale: 1.0,
             mu_cfg: p.mu,
             mu: p.mu,
             leak: p.leak,
             max_out: db_to_lin(p.max_out_db),
             calib_level: db_to_lin(p.calib_level_db),
+            min_calib: p.min_calib_db,
+            band_hz: p.band_hz,
+            lp_mic: Lowpass4::new(rate as f32, p.band_hz),
+            lp_cal: Lowpass4::new(rate as f32, p.band_hz),
             rng: Rng::new(0x1234_5678),
             cal_out: vec![0.0; cal_len],
             cal_mic: vec![0.0; cal_len],
@@ -248,6 +267,7 @@ impl Anc {
             guard_clips: 0,
             resets: 0,
             meter_mic: 0.0,
+            meter_band: 0.0,
             meter_out: 0.0,
             meter_n: 0,
             status: None,
@@ -320,6 +340,16 @@ impl Anc {
         self.leak = load(&c.leak);
         self.max_out = load(&c.max_out);
         self.calib_level = load(&c.calib_level);
+        self.min_calib = load(&c.min_calib);
+        let band = load(&c.band);
+        if band > 0.0 && band != self.band_hz {
+            self.band_hz = band;
+            self.lp_mic = Lowpass4::new(self.rate as f32, band);
+            self.lp_cal = Lowpass4::new(self.rate as f32, band);
+            if self.calibrated || self.phase != Phase::Idle {
+                self.uncalibrate(Some("a faixa do cancelador mudou: calibre de novo"));
+            }
+        }
 
         match self.phase {
             Phase::Idle if self.enabled && self.calibrated => {
@@ -344,6 +374,7 @@ impl Anc {
                 self.s_fir.copy_from_slice(&fir);
                 self.calib_db = Some(q);
                 self.latency_ms = Some(lat);
+                self.mu_scale = (40.0 / lat.max(1.0)).min(1.0);
                 self.calibrated = true;
                 self.reset_control();
                 self.yhist.clear();
@@ -359,7 +390,9 @@ impl Anc {
     /// Recebe uma amostra do microfone e devolve a do alto-falante.
     #[inline]
     pub fn process(&mut self, mic: f32) -> f32 {
-        let mic = if mic.is_finite() { mic } else { 0.0 };
+        let mic_full = if mic.is_finite() { mic } else { 0.0 };
+        // tudo abaixo trabalha só na faixa grave (o modelo do caminho inclui este filtro)
+        let mic = self.lp_mic.process(mic_full);
         let raw = match self.phase {
             Phase::CalSettle => {
                 self.quiet_acc += (mic as f64).powi(2);
@@ -368,7 +401,9 @@ impl Anc {
             }
             Phase::Idle | Phase::CalWait => 0.0,
             Phase::Calibrate => {
-                let y = self.rng.next_f32() * self.calib_level * 1.732; // RMS = calib_level
+                // ruído branco filtrado na faixa, com RMS ≈ calib_level
+                let gain = self.calib_level * 1.732 * (self.rate as f32 / 2.0 / self.band_hz).sqrt();
+                let y = self.lp_cal.process(self.rng.next_f32() * gain);
                 if self.cal_pos < self.cal_out.len() {
                     self.cal_out[self.cal_pos] = y;
                     self.cal_mic[self.cal_pos] = mic;
@@ -387,11 +422,13 @@ impl Anc {
                 y
             }
         };
-        let y = if raw.is_finite() { raw.clamp(-self.max_out, self.max_out) } else { 0.0 };
+        // o limite de saída vale para o anti-ruído; a calibração usa o próprio nível (cortá-la distorce o modelo)
+        let lim = if self.phase == Phase::Calibrate { 0.99 } else { self.max_out };
+        let y = if raw.is_finite() { raw.clamp(-lim, lim) } else { 0.0 };
         // na calibração o mic de cada amostra corresponde à saída de amostras anteriores:
         // a gravação acima já casa `out[n]` com `mic[n]`; a correlação acha o atraso
         self.yhist.push(y);
-        self.meter(mic, y);
+        self.meter(mic_full, mic, y);
 
         self.left = self.left.saturating_sub(1);
         if self.left == 0 {
@@ -408,7 +445,7 @@ impl Anc {
             }
             Phase::Calibrate => {
                 let quiet_pow = self.quiet_acc / self.quiet_n.max(1) as f64;
-                let job = CalJob { out: std::mem::take(&mut self.cal_out), mic: std::mem::take(&mut self.cal_mic), quiet_pow };
+                let job = CalJob { out: std::mem::take(&mut self.cal_out), mic: std::mem::take(&mut self.cal_mic), quiet_pow, min_db: self.min_calib };
                 if self.cal_tx.send(job).is_ok() {
                     self.enter(Phase::CalWait, 0.0);
                 } else {
@@ -444,7 +481,7 @@ impl Anc {
             let k = 1.0 - self.leak;
             self.w.iter_mut().for_each(|w| *w *= k);
         }
-        axpy(&mut self.w, -self.mu * mic / p, fxw);
+        axpy(&mut self.w, -self.mu * self.mu_scale * mic / p, fxw);
         // 4) anti-ruído
         self.xhist.push(dhat);
         dot(&self.w, &self.xhist.window()[..self.ctrl_taps])
@@ -468,8 +505,10 @@ impl Anc {
         }
     }
 
-    fn meter(&mut self, mic: f32, y: f32) {
-        self.meter_mic += (mic as f64).powi(2);
+    /// `mic_full` para o nível exibido; `mic_band` (faixa tratada) para a atenuação.
+    fn meter(&mut self, mic_full: f32, mic_band: f32, y: f32) {
+        self.meter_band += (mic_band as f64).powi(2);
+        self.meter_mic += (mic_full as f64).powi(2);
         self.meter_out += (y as f64).powi(2);
         self.meter_n += 1;
         let window = self.rate / 4;
@@ -477,12 +516,13 @@ impl Anc {
             return;
         }
         let n = self.meter_n as f64;
-        let (pm, po) = (self.meter_mic / n, self.meter_out / n);
+        let (pm, po, pb) = (self.meter_mic / n, self.meter_out / n, self.meter_band / n);
+        self.meter_band = 0.0;
         self.meter_mic = 0.0;
         self.meter_out = 0.0;
         self.meter_n = 0;
         let attenuation_db = match (self.phase, self.baseline_power) {
-            (Phase::Run, Some(b)) => Some(power_db(b as f32) - power_db(pm as f32)),
+            (Phase::Run, Some(b)) => Some(power_db(b as f32) - power_db(pb as f32)),
             _ => None,
         };
         // segurança: se está piorando o microfone, pausa e pede nova calibração
@@ -576,34 +616,64 @@ fn identify(job: CalJob, max_lag: usize) -> CalResult {
         sharp_db
     );
 
-    // 2) FIR curto em volta do atraso, por NLMS em várias passadas sobre a gravação.
+    // 2) FIR curto em volta do atraso, por estimativa espectral (Welch): H = Sxy / Sxx.
+    //    Não adapta, então não "persegue" o ruído de fundo; mede o caminho.
     //    Convenção do callback: janela[j] = out[i−1−j]; o pico em `lag` fica em j = lag−1.
     let off = (lag - 1).saturating_sub(FIR_PRE);
-    let mut fir = vec![0.0f32; FIR_LEN];
-    let start = off + FIR_LEN + 1;
-    let norm = FIR_LEN as f32 * out_pow as f32 + 1e-9;
+    let start = off + 1;
+    // u[i] = out[i−1−off]: com isso mic[i] ≈ Σ fir[j]·u[i−j]
+    let u: Vec<f32> = (0..n).map(|i| if i >= start { out[i - 1 - off] } else { 0.0 }).collect();
+    // estima nos primeiros 2/3 e mede a qualidade no último 1/3 (dados que o ajuste não viu)
+    let split = start + (n - start) * 2 / 3;
+    let seg = FIR_LEN * 8;
+    let win: Vec<f32> = (0..seg).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / seg as f32).cos()).collect();
+    let fwd_s = planner.plan_fft_forward(seg);
+    let inv_s = planner.plan_fft_inverse(seg);
+    let mut sxx = vec![0f32; seg];
+    let mut sxy = vec![Complex::new(0f32, 0f32); seg];
+    let mut i0 = start;
+    while i0 + seg <= split {
+        let mut xu: Vec<Complex<f32>> = (0..seg).map(|k| Complex::new(u[i0 + k] * win[k], 0.0)).collect();
+        let mut xm: Vec<Complex<f32>> = (0..seg).map(|k| Complex::new(mic[i0 + k] * win[k], 0.0)).collect();
+        fwd_s.process(&mut xu);
+        fwd_s.process(&mut xm);
+        for k in 0..seg {
+            sxx[k] += xu[k].norm_sqr();
+            sxy[k] += xm[k] * xu[k].conj();
+        }
+        i0 += seg / 2;
+    }
+    let reg = sxx.iter().cloned().fold(0f32, f32::max) * 1e-3;
+    let mut h: Vec<Complex<f32>> = (0..seg).map(|k| sxy[k] / (sxx[k] + reg)).collect();
+    inv_s.process(&mut h);
+    let fir: Vec<f32> = (0..FIR_LEN).map(|j| h[j].re / seg as f32).collect();
+
     let mut x = vec![0.0f32; FIR_LEN];
     let (mut err_pow, mut ref_pow) = (0f64, 0f64);
-    for pass in 0..4 {
-        for i in start..n {
-            for (j, xj) in x.iter_mut().enumerate() {
-                *xj = out[i - 1 - off - j];
-            }
-            let e = mic[i] - dot(&fir, &x);
-            axpy(&mut fir, 0.5 * e / norm, &x);
-            if pass == 3 {
-                err_pow += (e as f64).powi(2);
-                ref_pow += (mic[i] as f64).powi(2);
-            }
+    for i in split.max(start + FIR_LEN)..n {
+        for (j, xj) in x.iter_mut().enumerate() {
+            *xj = u[i - j];
         }
+        let e = mic[i] - dot(&fir, &x);
+        err_pow += (e as f64).powi(2);
+        ref_pow += (mic[i] as f64).powi(2);
     }
     let quality = (10.0 * (ref_pow / err_pow.max(1e-20)).log10()) as f32;
     let rate_hz = (max_lag as f32) / MAX_LAG_S;
     let latency_ms = lag as f32 * 1000.0 / rate_hz;
-    if !quality.is_finite() || quality < MIN_CAL_DB {
+    let min_db = job.min_db;
+    let rise_db = 10.0 * (mic_pow / job.quiet_pow.max(1e-20)).log10() as f32;
+    if rise_db < 3.0 {
         let note = format!(
-            "calibração recusada: o modelo explicou só {quality:.1} dB do microfone (latência estimada {latency_ms:.0} ms; {diag}). \
-             Aumente o volume da calibração ou dos alto-falantes, aproxime o microfone e evite barulho durante a medição"
+            "calibração recusada: o microfone não ouviu o chiado (subiu só {rise_db:.1} dB). \
+             Confira se a saída escolhida é a dos alto-falantes perto do microfone e se o volume deles não está no mínimo"
+        );
+        return fail(job, note);
+    }
+    if !quality.is_finite() || quality < min_db {
+        let note = format!(
+            "calibração recusada: o modelo explicou só {quality:.1} dB do microfone, abaixo do mínimo de {min_db:.1} dB \
+             (latência estimada {latency_ms:.0} ms; {diag}). Aumente o volume da calibração ou dos alto-falantes, aproxime o microfone e evite barulho durante a medição"
         );
         return fail(job, note);
     }
@@ -652,6 +722,9 @@ mod tests {
             let y = anc.process(mic);
             ytrue.push(y);
             if let Some(s) = anc.take_status() {
+                if let Some(n) = &s.note {
+                    println!("nota: {n}");
+                }
                 last = Some(s);
             }
         }
@@ -673,7 +746,7 @@ mod tests {
         let s = simula(180.0);
         println!("{s:?}");
         assert!((s.latency_ms.unwrap() - 180.0).abs() < 2.0, "{:?}", s.latency_ms);
-        assert!(s.calib_quality_db.unwrap() > MIN_CAL_DB);
+        assert!(s.calib_quality_db.unwrap() > AncParams::default().min_calib_db);
     }
 
     #[test]
@@ -697,6 +770,7 @@ mod tests {
             assert!(anc.process(0.01 * rng.next_f32()).is_finite());
             if let Some(s) = anc.take_status() {
                 if s.note.is_some() {
+                    println!("nota: {:?}", s.note);
                     note = s.note.clone();
                 }
                 if n > rate as usize * 8 {

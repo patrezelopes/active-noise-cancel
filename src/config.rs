@@ -19,11 +19,17 @@ pub struct AncParams {
     pub sec_taps: usize,
     /// Coeficientes do filtro de controle. Muda ao reiniciar.
     pub ctrl_taps: usize,
+    /// Qualidade mínima do modelo do caminho para aceitar a calibração (dB). Abaixo disso o
+    /// anti-ruído sai desalinhado e pode virar eco do microfone; baixe com cuidado.
+    pub min_calib_db: f32,
+    /// Frequência máxima que o cancelador trata (Hz). O ruído do ar-condicionado é grave;
+    /// acima disso o caminho varia demais para o modelo. Mudar exige nova calibração.
+    pub band_hz: f32,
 }
 
 impl Default for AncParams {
     fn default() -> Self {
-        Self { mu: 1e-4, leak: 1e-6, max_out_db: -12.0, calib_level_db: -20.0, sec_taps: 2048, ctrl_taps: 256 }
+        Self { mu: 1e-4, leak: 1e-6, max_out_db: -12.0, calib_level_db: -20.0, sec_taps: 2048, ctrl_taps: 256, min_calib_db: 3.0, band_hz: 1000.0 }
     }
 }
 
@@ -74,6 +80,8 @@ impl Config {
         a.leak = fix(a.leak, 0.0, 1e-3, d.anc.leak);
         a.max_out_db = fix(a.max_out_db, -60.0, -3.0, d.anc.max_out_db);
         a.calib_level_db = fix(a.calib_level_db, -50.0, -6.0, d.anc.calib_level_db);
+        a.min_calib_db = fix(a.min_calib_db, -10.0, 20.0, d.anc.min_calib_db);
+        a.band_hz = fix(a.band_hz, 150.0, 6000.0, d.anc.band_hz);
         a.sec_taps = a.sec_taps.clamp(256, 8192);
         a.ctrl_taps = a.ctrl_taps.clamp(16, 2048);
         self.bark_sensitivity_db = fix(self.bark_sensitivity_db, 3.0, 40.0, d.bark_sensitivity_db);

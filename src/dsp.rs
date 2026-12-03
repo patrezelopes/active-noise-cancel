@@ -80,6 +80,59 @@ pub fn axpy(y: &mut [f32], a: f32, x: &[f32]) {
     }
 }
 
+/// Biquad (RBJ), forma direta II transposta.
+#[derive(Clone, Copy, Default)]
+pub struct Biquad {
+    b0: f32,
+    b1: f32,
+    b2: f32,
+    a1: f32,
+    a2: f32,
+    z1: f32,
+    z2: f32,
+}
+
+impl Biquad {
+    pub fn lowpass(rate: f32, f: f32, q: f32) -> Self {
+        let w = std::f32::consts::TAU * f / rate;
+        let (sn, cs) = w.sin_cos();
+        let alpha = sn / (2.0 * q);
+        let a0 = 1.0 + alpha;
+        Self {
+            b0: (1.0 - cs) / 2.0 / a0,
+            b1: (1.0 - cs) / a0,
+            b2: (1.0 - cs) / 2.0 / a0,
+            a1: -2.0 * cs / a0,
+            a2: (1.0 - alpha) / a0,
+            z1: 0.0,
+            z2: 0.0,
+        }
+    }
+
+    #[inline]
+    pub fn process(&mut self, x: f32) -> f32 {
+        let y = self.b0 * x + self.z1;
+        self.z1 = self.b1 * x - self.a1 * y + self.z2;
+        self.z2 = self.b2 * x - self.a2 * y;
+        y
+    }
+}
+
+/// Passa-baixa Butterworth de 4ª ordem (dois biquads).
+#[derive(Clone, Copy, Default)]
+pub struct Lowpass4(Biquad, Biquad);
+
+impl Lowpass4 {
+    pub fn new(rate: f32, f: f32) -> Self {
+        Self(Biquad::lowpass(rate, f, 0.5412), Biquad::lowpass(rate, f, 1.3066))
+    }
+
+    #[inline]
+    pub fn process(&mut self, x: f32) -> f32 {
+        self.1.process(self.0.process(x))
+    }
+}
+
 pub fn power_db(p: f32) -> f32 {
     10.0 * p.max(1e-12).log10()
 }
@@ -99,6 +152,24 @@ mod tests {
             d.push(x);
         }
         assert_eq!(d.window(), &[4.0, 3.0, 2.0]);
+    }
+
+    #[test]
+    fn passa_baixa_corta_agudos() {
+        let rate = 16_000.0;
+        let rms = |f: f32| {
+            let mut lp = Lowpass4::new(rate, 1000.0);
+            let mut acc = 0.0;
+            for n in 0..16_000 {
+                let y = lp.process((std::f32::consts::TAU * f * n as f32 / rate).sin());
+                if n > 4000 {
+                    acc += y * y;
+                }
+            }
+            (acc / 12_000.0).sqrt()
+        };
+        assert!(rms(200.0) > 0.65, "200 Hz passa");
+        assert!(rms(5000.0) < 0.01, "5 kHz corta");
     }
 
     #[test]
