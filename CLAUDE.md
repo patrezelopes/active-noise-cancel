@@ -12,7 +12,8 @@ veja a skill `fisica-do-ruido` para saber por que o caminho principal é mascara
   (skill `audio-linux-pipewire`). Nunca rode a calibração sem o usuário pedir: toca ruído alto.
 
 ## Regras
-- Commits e PRs em português, SEM `Co-Authored-By` ou qualquer linha de atribuição.
+- Commits e PRs em português, com o usuário como autor, SEM o Claude como autor/coautor e SEM
+  `Co-Authored-By` ou qualquer linha de atribuição (detalhes em `.claude/rules/commits.md`).
 - Nada de alocação, lock ou IO nos callbacks de áudio; inferência só na thread do classificador.
 - Painel: Bootstrap 5.3 padrão, sem "cara de IA" (agent `painel-bootstrap`), funcionando offline.
 - Amostras gravadas podem conter vozes: ficam só locais.
