@@ -60,6 +60,37 @@ struct CalibRun {
 const CAL_SETTLE_S: f32 = 0.7;
 const CAL_STEP_S: f32 = 3.0;
 
+/// Categorias do classificador, na ordem de `classifier::CATEGORIES`.
+const YAM_KEYS: [&str; 6] = ["latido", "chuva", "voz", "porta", "transito", "calmo"];
+/// Score a partir do qual o YAMNet considera o som presente.
+const YAM_ON: f32 = 0.5;
+/// Para vetar um latido do detector por energia, o YAMNet precisa achar latido abaixo disto.
+const YAM_VETO_MAX: f32 = 0.3;
+/// Inferências mais velhas que isto (s) não decidem nada.
+const YAM_FRESH_S: f32 = 2.0;
+
+fn react_of(r: &crate::config::React, key: &str) -> bool {
+    match key {
+        "latido" => r.latido,
+        "chuva" => r.chuva,
+        "voz" => r.voz,
+        "porta" => r.porta,
+        "transito" => r.transito,
+        "calmo" => r.calmo,
+        _ => false,
+    }
+}
+
+/// Volume do mascaramento para um som reconhecido pelo YAMNet (None = não mascara).
+fn yam_level(cfg: &Config, key: &str, rain_excess: Option<f32>) -> Option<f32> {
+    match key {
+        "latido" | "porta" | "voz" => Some(cfg.bark_level_db),
+        "chuva" => Some(rain_level(cfg, rain_excess.unwrap_or(cfg.rain_threshold_db))),
+        "transito" => Some(cfg.rain_level_db.min(cfg.max_db)),
+        _ => None,
+    }
+}
+
 /// Volume do mascaramento para a chuva `excess` dB acima do ambiente calibrado.
 fn rain_level(cfg: &Config, excess: f32) -> f32 {
     let x = excess - cfg.rain_threshold_db;
@@ -161,6 +192,17 @@ struct Analyzer {
     cur_db: f32,
     target_db: f32,
 
+    /// YAMNet: até quando cada categoria (ordem de `YAM_KEYS`) segue ativa.
+    yam_until: [f32; 6],
+    yam_active: [bool; 6],
+    /// Fim (em amostras) da última inferência já usada nas decisões.
+    last_yam_end: u64,
+    /// Início (em amostras) da série de latidos atual do detector por energia.
+    bark_series_start: u64,
+    bark_vetoed: bool,
+    /// Depois de um veto, o detector por energia fica quieto um pouco (evita re-disparar com a mesma voz).
+    bark_suppress_until: f32,
+
     calib: Option<CalibRun>,
     pending: Option<PendingClip>,
     last_background: f32,
@@ -216,6 +258,12 @@ impl Analyzer {
             rain_active: false,
             cur_db: OFF_DB,
             target_db: OFF_DB,
+            yam_until: [0.0; 6],
+            yam_active: [false; 6],
+            last_yam_end: 0,
+            bark_series_start: 0,
+            bark_vetoed: false,
+            bark_suppress_until: 0.0,
             calib: None,
             pending: None,
             last_background: 0.0,
@@ -318,10 +366,12 @@ impl Analyzer {
         };
         self.bark_floor += a(floor_tau) * (self.bark_fast - self.bark_floor);
         let bark_score = self.bark_fast - self.bark_floor;
-        if warm && bark_score > cfg.bark_sensitivity_db {
+        if warm && bark_score > cfg.bark_sensitivity_db && self.t >= self.bark_suppress_until {
             if !self.bark_active {
                 // início de uma série de latidos
                 self.bark_count += 1;
+                self.bark_series_start = self.n_total;
+                self.bark_vetoed = false;
                 let level = (cfg.enabled && cfg.react.latido).then(|| cfg.bark_level_db.min(cfg.max_db));
                 self.energy_event("latido", bark_score, level);
             }
@@ -360,8 +410,18 @@ impl Analyzer {
             self.trigger("chuva", 2.0, 8.0, 20.0);
         }
 
+        // --- YAMNet: confirma, veta ou dispara por tipo de som ---
+        self.yamnet_frame(&cfg, rain_excess);
+
         // --- volume alvo ---
         let mut target = if cfg.min_db <= -60.0 { OFF_DB } else { cfg.min_db };
+        for (i, k) in YAM_KEYS.iter().enumerate() {
+            if self.yam_active[i] && react_of(&cfg.react, k) {
+                if let Some(level) = yam_level(&cfg, k, rain_excess) {
+                    target = target.max(level);
+                }
+            }
+        }
         if self.rain_active && cfg.react.chuva {
             target = target.max(rain_level(&cfg, rain_excess.unwrap_or(0.0)));
         }
@@ -405,6 +465,79 @@ impl Analyzer {
         }
         self.finish_pending(&cfg);
         self.publish_status(total, bands_db, &cfg);
+    }
+
+    /// Decisões com o YAMNet. Sons impulsivos (latido, porta, voz) podem disparar sozinhos;
+    /// sons contínuos (chuva, trânsito) só disparam com o mascaramento baixo, porque o próprio
+    /// ruído rosa/branco pode ser confundido com chuva ("Rain", "Waterfall") e se manter no alto.
+    /// Também veta latidos do detector por energia que o YAMNet reconhece como voz/porta ignoradas.
+    fn yamnet_frame(&mut self, cfg: &Config, rain_excess: Option<f32>) {
+        for i in 0..YAM_KEYS.len() {
+            self.yam_active[i] = self.t < self.yam_until[i];
+        }
+        let Some(rec) = self.yam.history.back() else { return };
+        if rec.end_at <= self.last_yam_end {
+            return;
+        }
+        self.last_yam_end = rec.end_at;
+        let age_s = self.n_total.saturating_sub(rec.end_at) as f32 / self.rate as f32;
+        if age_s > YAM_FRESH_S {
+            return;
+        }
+        let rec_end = rec.end_at;
+        let cats = classifier::categories(&rec.scores, &rec.cat_idx);
+        let score = |k: &str| cats.iter().find(|c| c.key == k).map_or(0.0, |c| c.score);
+        let quiet = self.cur_db <= -55.0;
+
+        for (i, k) in YAM_KEYS.iter().enumerate() {
+            let s = score(k);
+            if *k == "calmo" || s < YAM_ON {
+                continue;
+            }
+            let continuous = matches!(*k, "chuva" | "transito");
+            let confirmed = *k == "chuva" && self.rain_active;
+            if continuous && !quiet && !confirmed {
+                continue;
+            }
+            let hold = if continuous { 15.0 } else { cfg.bark_hold_s };
+            self.yam_until[i] = self.t + hold;
+            if !self.yam_active[i] {
+                self.yam_active[i] = true;
+                let level = (cfg.enabled && react_of(&cfg.react, k))
+                    .then(|| yam_level(cfg, k, rain_excess))
+                    .flatten()
+                    .map(|l| l.min(cfg.max_db));
+                self.push_event(k, s, "yamnet", level);
+            }
+        }
+
+        // veto: o "latido" do detector por energia era voz ou porta que o usuário mandou ignorar
+        if self.bark_active && !self.bark_vetoed && rec_end > self.bark_series_start && score("latido") < YAM_VETO_MAX {
+            let culprit = ["voz", "porta"]
+                .into_iter()
+                .filter(|k| !react_of(&cfg.react, k))
+                .map(|k| (k, score(k)))
+                .filter(|&(_, s)| s >= YAM_ON)
+                .max_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((k, s)) = culprit {
+                self.bark_until = self.t;
+                self.bark_active = false;
+                self.bark_vetoed = true;
+                self.bark_suppress_until = self.t + 3.0;
+                self.push_event(k, s, "yamnet", None);
+            }
+        }
+    }
+
+    fn push_event(&self, kind: &str, score: f32, source: &str, level: Option<f32>) {
+        self.shared.push_event(Event {
+            t_ms: now_ms(),
+            kind: kind.to_string(),
+            score,
+            source: source.to_string(),
+            action: if level.is_some() { "mascarou" } else { "ignorado" }.to_string(),
+            level_db: level,
+        });
     }
 
     /// Registra uma detecção do detector por energia. `level` = volume aplicado,
@@ -604,5 +737,25 @@ impl Analyzer {
         if self.calib.is_none() {
             st.calibrating = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn yam_keys_na_ordem_do_classificador() {
+        let keys: Vec<&str> = classifier::CATEGORIES.iter().map(|c| c.key).collect();
+        assert_eq!(keys, YAM_KEYS);
+    }
+
+    #[test]
+    fn so_sons_conhecidos_tem_volume() {
+        let cfg = Config::default();
+        for k in ["latido", "chuva", "voz", "porta", "transito"] {
+            assert!(yam_level(&cfg, k, None).is_some(), "{k}");
+        }
+        assert!(yam_level(&cfg, "calmo", None).is_none());
     }
 }
