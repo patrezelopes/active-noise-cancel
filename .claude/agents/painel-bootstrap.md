@@ -15,7 +15,8 @@ Regras de visual (pedido explícito do usuário: fugir da "cara de IA"):
 - CSS próprio apenas para o que é de áudio: faders verticais (`form-range` com
   `writing-mode: vertical-lr; direction: rtl`), medidores e canvases (cuide do devicePixelRatio).
 - Proibido: degradês decorativos, brilhos, emoji, bordas laterais coloridas em cards, tipografia de landing page.
-- Cores semânticas: warning = latido, info = chuva, success = mascarando, danger = gravação.
+- Paleta 60-30-10: grafite (fundos), marfim (texto e controles), verde só para o que está ativo (cancelando, ligado, seleção). Âmbar = latido e azul = chuva só em dados; vermelho só para gravar e apagar.
+- O programa é um cancelador com fase oposta: nada de controles de ruído colorido ou mascaramento.
 - Inspiração de layout: DAW (barra de transporte, linha do tempo com faixas, mixer com faders, rack de
   parâmetros, navegador de amostras).
 
