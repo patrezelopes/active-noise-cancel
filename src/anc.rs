@@ -39,6 +39,8 @@ const FIR_PRE: usize = 32;
 /// Pausa o cancelamento se ele piorar o microfone por mais que isto (dB) durante `WORSE_S`.
 const WORSE_DB: f32 = 1.5;
 const WORSE_S: f32 = 3.0;
+/// Margem depois de ligar antes da proteção contra piora valer (convergência inicial).
+const WORSE_GRACE_S: f32 = 10.0;
 /// Quantos tons o modo "tons" cancela ao mesmo tempo.
 pub const MAX_TONES: usize = 4;
 
@@ -60,7 +62,18 @@ struct Tone {
     base_c: f64,
     base_s: f64,
     base_pow: f32,
+    /// Frequência detectada (o oscilador pode se afastar dela até `TRACK_MAX_HZ`).
+    hz0: f32,
+    last_ang: f32,
+    track_n: u32,
 }
+
+/// Acompanhamento de frequência: a cada `TRACK_N` amostras, corrige o oscilador pelo giro dos pesos.
+const TRACK_N: u32 = 2000;
+/// Demodulação dos tons (nível no microfone): constante de ~0,25 s, tolera ~1 Hz de erro.
+const DEMOD_K: f32 = 4.0;
+const TRACK_GAIN: f32 = 0.15;
+const TRACK_MAX_HZ: f32 = 3.0;
 
 /// Controles escritos pelo servidor/análise e lidos pelo callback de saída (sem locks).
 pub struct AncControl {
@@ -256,6 +269,7 @@ pub struct Anc {
     calib_db: Option<f32>,
     latency_ms: Option<f32>,
     worse_s: f32,
+    run_s: f32,
 
     guard_n: u32,
     guard_clips: u32,
@@ -329,6 +343,7 @@ impl Anc {
             calib_db: None,
             latency_ms: None,
             worse_s: 0.0,
+            run_s: 0.0,
             guard_n: 0,
             guard_clips: 0,
             resets: 0,
@@ -449,7 +464,7 @@ impl Anc {
                 let hz = load(&c.tone_hz[i]);
                 let t = &mut self.tones[i];
                 if (hz - t.hz).abs() > 0.3 {
-                    *t = Tone { hz, dphase: std::f32::consts::TAU * hz / self.rate as f32, ..Tone::default() };
+                    *t = Tone { hz, hz0: hz, dphase: std::f32::consts::TAU * hz / self.rate as f32, ..Tone::default() };
                 }
             }
             self.tone_paths();
@@ -534,10 +549,12 @@ impl Anc {
             Phase::Baseline => {
                 self.baseline_acc += (mic as f64).powi(2);
                 self.baseline_n += 1;
+                let k = DEMOD_K / self.rate as f32;
                 for t in self.tones.iter_mut().filter(|t| t.hz > 0.0) {
                     let (s, c) = t.phase.sin_cos();
-                    t.base_c += (mic * c) as f64;
-                    t.base_s += (mic * s) as f64;
+                    t.dc += (mic * c - t.dc) * k;
+                    t.ds += (mic * s - t.ds) * k;
+                    t.base_c += (t.dc * t.dc + t.ds * t.ds) as f64;
                 }
                 0.0
             }
@@ -588,10 +605,11 @@ impl Anc {
                     self.baseline_power = Some(self.baseline_acc / self.baseline_n as f64);
                     let n = self.baseline_n as f64;
                     for t in self.tones.iter_mut() {
-                        t.base_pow = ((t.base_c / n).powi(2) + (t.base_s / n).powi(2)) as f32;
+                        t.base_pow = (t.base_c / n) as f32;
                     }
                 }
                 self.reset_control();
+                self.run_s = 0.0;
                 self.enter(Phase::Run, 0.0);
             }
             Phase::Idle | Phase::Run | Phase::CalWait => {}
@@ -628,7 +646,7 @@ impl Anc {
     fn tone_step(&mut self, e: f32) -> f32 {
         // passo relativo ao knob de adaptação (1e-4 → constante de tempo ~2 s)
         let mu_t = 3e-5 * (self.mu / 1e-4);
-        let k = 2.0 / self.rate as f32; // demodulação com ~0,5 s
+        let k = DEMOD_K / self.rate as f32;
         let leak = 1.0 - self.leak;
         let mut y = 0.0;
         for t in self.tones.iter_mut().filter(|t| t.hz > 0.0 && t.g > 1e-6) {
@@ -640,6 +658,27 @@ impl Anc {
             t.b = t.b * leak - step * s2;
             t.dc += (e * c - t.dc) * k;
             t.ds += (e * s - t.ds) * k;
+            // se o tom real está numa frequência um pouco diferente, os pesos giram:
+            // y = Re{(a − ib)·e^{iφ}}, então o oscilador está lento quando atan2(b, a) diminui
+            t.track_n += 1;
+            if t.track_n >= TRACK_N {
+                t.track_n = 0;
+                let ang = t.b.atan2(t.a);
+                if t.a * t.a + t.b * t.b > 1e-12 {
+                    let mut d = ang - t.last_ang;
+                    if d > std::f32::consts::PI {
+                        d -= std::f32::consts::TAU;
+                    } else if d < -std::f32::consts::PI {
+                        d += std::f32::consts::TAU;
+                    }
+                    let tau = std::f32::consts::TAU;
+                    let max = tau * (t.hz0 + TRACK_MAX_HZ) / self.rate as f32;
+                    let min = tau * (t.hz0 - TRACK_MAX_HZ).max(1.0) / self.rate as f32;
+                    t.dphase = (t.dphase - TRACK_GAIN * d / TRACK_N as f32).clamp(min, max);
+                    t.hz = t.dphase * self.rate as f32 / tau;
+                }
+                t.last_ang = ang;
+            }
         }
         y
     }
@@ -695,7 +734,10 @@ impl Anc {
         let tones: Vec<(f32, Option<f32>)> =
             active.iter().map(|t| (t.hz, if self.phase == Phase::Run { tone_att(t) } else { None })).collect();
         // segurança: se está piorando o microfone, pausa e pede nova calibração
-        if let Some(a) = attenuation_db {
+        if self.phase == Phase::Run {
+            self.run_s += window as f32 / self.rate as f32;
+        }
+        if let Some(a) = attenuation_db.filter(|_| self.run_s > WORSE_GRACE_S) {
             if a < -WORSE_DB {
                 self.worse_s += window as f32 / self.rate as f32;
                 if self.worse_s >= WORSE_S {
@@ -894,11 +936,16 @@ mod tests {
     /// Simula sala com zumbido e o caminho com `delay_ms`; calibra, liga e mede.
     /// `tons`: modo tons (com rajadas de "voz" por cima); senão, modo banda.
     fn simula_modo(delay_ms: f32, tons: bool) -> AncStatus {
+        simula_tons(delay_ms, tons, &[60.0, 120.0, 180.0])
+    }
+
+    /// `detectados`: frequências informadas ao cancelador (os tons reais são 60/120/180 Hz).
+    fn simula_tons(delay_ms: f32, tons: bool, detectados: &[f32]) -> AncStatus {
         let rate = 16_000u32;
         let p = AncParams { mode: if tons { "tons" } else { "banda" }.into(), ..AncParams::default() };
         let ctl = AncControl::new(&p, true);
         if tons {
-            ctl.set_tones(&[60.0, 120.0, 180.0]);
+            ctl.set_tones(detectados);
         }
         let mut anc = Anc::new(rate, &p);
         let delay = (delay_ms / 1000.0 * rate as f32) as usize;
@@ -943,6 +990,15 @@ mod tests {
 
     fn simula(delay_ms: f32) -> AncStatus {
         simula_modo(delay_ms, false)
+    }
+
+    #[test]
+    fn modo_tons_acompanha_frequencia_errada() {
+        // detecção errou um pouco (resolução, deriva do compressor)
+        // com a FFT de 4 s, o erro típico de detecção fica em ~0,1–0,2 Hz
+        let s = simula_tons(250.0, true, &[60.15, 120.2, 179.85]);
+        println!("{s:?}");
+        assert!(s.attenuation_db.unwrap() > 10.0, "{:?}", s.attenuation_db);
     }
 
     #[test]

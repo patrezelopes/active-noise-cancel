@@ -38,8 +38,8 @@ const YAM_ON: f32 = 0.5;
 const YAM_FRESH_S: f32 = 2.0;
 /// Uma categoria do YAMNet conta como o mesmo evento enquanto reaparecer dentro disto (s).
 const YAM_HOLD_S: f32 = 8.0;
-/// Detecção de tons (para o modo "tons" do cancelador): FFT de ~1 s a cada 2 s.
-const TONE_N: usize = 16384;
+/// Detecção de tons (para o modo "tons" do cancelador): FFT de ~4 s (0,24 Hz) a cada 2 s.
+const TONE_N: usize = 65536;
 const TONE_EVERY_S: f32 = 2.0;
 /// Quanto o pico precisa se destacar da vizinhança (dB).
 const TONE_PROMINENCE_DB: f32 = 12.0;
@@ -193,6 +193,8 @@ struct Analyzer {
     tone_win: Vec<f32>,
     tone_spec: Vec<f32>,
     tone_t: f32,
+    /// Últimas listas detectadas (um tom só vale se aparecer em 3 das 4).
+    tone_hist: VecDeque<Vec<f32>>,
 
     pending: Option<PendingClip>,
     last_background: f32,
@@ -252,6 +254,7 @@ impl Analyzer {
             tone_win: (0..TONE_N).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / TONE_N as f32).cos()).collect(),
             tone_spec: Vec::new(),
             tone_t: 0.0,
+            tone_hist: VecDeque::new(),
             pending: None,
             last_background: 0.0,
             last_rain_clip: -1e9,
@@ -369,7 +372,12 @@ impl Analyzer {
         }
 
         // --- tons estáveis (modo "tons" do cancelador); não mexe enquanto ele mede/cancela ---
-        if !busy && !self.shared.anc.running.load(Ordering::Relaxed) && self.t - self.tone_t >= TONE_EVERY_S && self.n_total as usize > TONE_N {
+        if busy {
+            // o chiado da calibração contamina o espectro: recomeça do zero depois dela
+            self.tone_spec.clear();
+            self.tone_hist.clear();
+            self.tone_t = self.t + 2.0;
+        } else if !busy && !self.shared.anc.running.load(Ordering::Relaxed) && self.t - self.tone_t >= TONE_EVERY_S && self.n_total as usize > TONE_N {
             self.tone_t = self.t;
             self.detect_tones(cfg.anc.band_hz);
         }
@@ -420,8 +428,19 @@ impl Analyzer {
             }
         }
         let bin_hz = self.rate as f32 / TONE_N as f32;
-        let tones = find_tones(&self.tone_spec, bin_hz, band_hz.min(1500.0));
-        self.shared.anc.set_tones(&tones);
+        let found = find_tones(&self.tone_spec, bin_hz, band_hz.min(1500.0));
+        self.tone_hist.push_back(found.clone());
+        while self.tone_hist.len() > 4 {
+            self.tone_hist.pop_front();
+        }
+        if self.tone_hist.len() < 3 {
+            return;
+        }
+        let stable: Vec<f32> = found
+            .into_iter()
+            .filter(|f| self.tone_hist.iter().filter(|l| l.iter().any(|g| (g - f).abs() < 1.0)).count() >= 3)
+            .collect();
+        self.shared.anc.set_tones(&stable);
     }
 
     /// Registra no painel cada categoria que o YAMNet passa a ouvir (score ≥ 0,5).
