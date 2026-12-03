@@ -9,6 +9,23 @@ o espectro e o que está soando (latido, chuva, voz…), reconhecido pelo YAMNet
 **Requisitos:** Linux com PipeWire ou PulseAudio (`pactl` para trocar
 dispositivos), Rust estável, um microfone e alto-falantes.
 
+## Estado do projeto (pausado em 2026-12-03)
+
+Testado no setup original (PC com PipeWire, microfone USB, saída HDMI/USB, fone):
+a latência medida entre alto-falante e microfone ficou entre ~100 e 330 ms. Com isso
+o cancelamento de latidos não é possível: o latido (~200 ms) termina antes de o
+anti-ruído chegar, e cada latido tem uma onda diferente, então uma inversão
+"prevista" soma em vez de subtrair. O programa recusa calibrações ruins e pausa
+se o cancelamento piorar o som, em vez de tocar eco do microfone.
+
+Um cenário melhor para retomar precisa de pelo menos um destes:
+- **latência de poucos milissegundos** entre microfone e alto-falante (hardware de
+  áudio dedicado ou buffers mínimos sem HDMI/Bluetooth);
+- **microfone de erro colado ao ouvido** (dentro da concha de um fone) quando o
+  anti-ruído sai por fone;
+- **microfone de referência mais perto da fonte** do que o ouvinte, para ganhar
+  tempo (~3 ms por metro) num esquema feedforward.
+
 ## Uso
 
 ```bash
