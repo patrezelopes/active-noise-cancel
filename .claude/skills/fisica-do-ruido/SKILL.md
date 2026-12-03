@@ -29,12 +29,13 @@ description: Limites físicos de cancelamento ativo (ANC) vs. mascaramento de ru
      (`cargo run --release -- sim`), com `mu=1e-4`, `calib_level=0.3`, 2048 taps no caminho
      secundário e 256 no controle, a 16 kHz. Passos maiores divergem (o guard zera os pesos e reduz μ).
 5. **Chuva (banda larga aleatória) e latido (impulsivo, 500 Hz–4 kHz) não são canceláveis**, nem por fones
-   caros; o que funciona é vedação física + MASCARAMENTO. Mascarar não depende de fase nem de latência,
-   então roda bem no PC e no quarto inteiro.
+   caros. Mascaramento (ruído colorido) contorna isso, mas **o usuário testou e rejeitou**: acha ruído
+   branco/rosa/marrom chato e quer fase oposta. Não proponha mascaramento de novo; seja honesto sobre o
+   que o cancelamento rende nesses sons, mostrando a atenuação medida.
 
 ## Como aplicar
-- Antes de prometer "cancelamento", classifique o ruído: tonal/periódico → ANC pode ajudar perto de um ponto;
-  aleatório/impulsivo → mascaramento + isolamento passivo.
+- Ao avaliar resultados, classifique o ruído: tonal/periódico → o ANC pode atenuar bem perto do microfone;
+  aleatório/impulsivo → espere pouco e diga isso com números; isolamento passivo continua valendo como dica.
 - Hardware de baixa latência (ESP32-S3/Teensy/STM32 com I2S, <1 ms) + microfone de referência perto da
   fonte (ganha ~3 ms por metro) é o único caminho sério para ANC não periódico.
 - Acima de ~500 Hz, isolamento passivo (vedar janela, vidro laminado, forro com lã de rocha) ganha do ANC.
