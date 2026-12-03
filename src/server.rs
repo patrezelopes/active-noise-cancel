@@ -22,6 +22,11 @@ type St = State<Arc<Shared>>;
 pub async fn serve(shared: Arc<Shared>, port: u16) -> Result<()> {
     let app = Router::new()
         .route("/", get(index))
+        .route("/vendor/bootstrap.min.css", get(vendor_bootstrap_css))
+        .route("/vendor/bootstrap.bundle.min.js", get(vendor_bootstrap_js))
+        .route("/vendor/bootstrap-icons.min.css", get(vendor_icons_css))
+        .route("/vendor/fonts/bootstrap-icons.woff2", get(vendor_icons_woff2))
+        .route("/vendor/fonts/bootstrap-icons.woff", get(vendor_icons_woff))
         .route("/api/status", get(status))
         .route("/api/config", get(get_config).put(put_config))
         .route("/api/devices", get(get_devices))
@@ -42,8 +47,41 @@ fn err(code: StatusCode, msg: impl ToString) -> Response {
     (code, msg.to_string()).into_response()
 }
 
-async fn index() -> Html<&'static str> {
-    Html(include_str!("../web/index.html"))
+async fn index() -> Html<String> {
+    Html(include_str!("../web/index.html").replace("{{VERSAO}}", env!("CARGO_PKG_VERSION")))
+}
+
+// Bootstrap e Bootstrap Icons embutidos no binário: o painel funciona sem internet.
+
+fn vendor(content_type: &'static str, body: &'static [u8]) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+async fn vendor_bootstrap_css() -> Response {
+    vendor("text/css; charset=utf-8", include_bytes!("../web/vendor/bootstrap.min.css"))
+}
+
+async fn vendor_bootstrap_js() -> Response {
+    vendor("text/javascript; charset=utf-8", include_bytes!("../web/vendor/bootstrap.bundle.min.js"))
+}
+
+async fn vendor_icons_css() -> Response {
+    vendor("text/css; charset=utf-8", include_bytes!("../web/vendor/bootstrap-icons.min.css"))
+}
+
+async fn vendor_icons_woff2() -> Response {
+    vendor("font/woff2", include_bytes!("../web/vendor/fonts/bootstrap-icons.woff2"))
+}
+
+async fn vendor_icons_woff() -> Response {
+    vendor("font/woff", include_bytes!("../web/vendor/fonts/bootstrap-icons.woff"))
 }
 
 async fn status(State(s): St) -> Json<Status> {
